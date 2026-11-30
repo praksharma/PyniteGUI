@@ -11,7 +11,7 @@ This tutorial walks through Brecon's previewed geometry tools and topology repai
 
 ## 1. Move, Copy, Linear Repeat (Arrays), Rotate & Mirror
 
-Open **Tools > Move / Copy / Array / Rotate / Mirror…** to open the **Transform** tab in the
+Open **Edit > Transform Selection…** to open the **Transform** tab in the
 **Geometry Tools** dock:
 
 1. Select one or more nodes and/or members in the canvas or Structure tree (selected members
@@ -61,7 +61,7 @@ print("3D nodes:", len(array_plan.definition.nodes), "| 3D members:", len(array_
 ## 2. Controlled Two-Node Merging
 
 When importing or drawing geometry leaves two distinct joints slightly separated, open
-**Tools > Merge Two Nodes…**:
+**Edit > Merge Two Nodes…**:
 
 1. Select the **Target node** (whose coordinates are kept) and the **Source node** (which will be
    merged into the target and removed).
@@ -91,14 +91,14 @@ print("Remaining nodes:", list(merged.nodes), "| M2 endpoints:", (merged.members
 
 ## 3. Splitting, Equal Subdivision, Intersections & Model Findings
 
-- **Split Member (`Edit > Split Member…`):** Splits a selected member at a fractional distance $0 < t < 1$,
+- **Split Member (`Edit > Split Selected Member…`):** Splits a selected member at a fractional distance $0 < t < 1$,
   preserving point loads, interpolating partial/trapezoidal distributed loads, keeping outer end
   releases, and updating all saved groups containing the member.
-- **Equal Subdivision (`Edit > Subdivide Members…`):** Splits one or more selected `frame` members into
+- **Equal Subdivision (`Edit > Subdivide Selected Members…`):** Splits one or more selected `frame` members into
   $2 \dots 100$ equal physical segments (useful for P-Delta column refinement).
 - **Connect Intersections (`Edit > Connect Intersections`):** Finds all crossing members and interior
   nodes lying on unsplit members in 2D or 3D and splits them at shared joints in one transactional edit.
-- **Model Check (`Tools > Check Model`):** Inspects geometry, connectivity, overlapping members,
+- **Model Check (`Edit > Check Model`):** Inspects geometry, connectivity, overlapping members,
   unconnected interior nodes, and invalid releases. Double-clicking any row in the **Model Findings**
   dock selects and frames (`Shift+F`) the offending entities.
 

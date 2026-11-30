@@ -139,3 +139,41 @@ class ModalEditorTests(unittest.TestCase):
         extra=MainWindow();extra.set_units('si');controller(extra).show()
         extra.saved=extra.project.to_dict();extra.close();extra.deleteLater()
         self.app.sendPostedEvents(None,0);self.app.processEvents()
+
+    def test_spatial_twist_ticks_follow_deformed_centerline_and_csv_escapes_formula_prefixes(self):
+        import csv as csv_module
+        import numpy as np
+        from pynitegui.qt.modal import analyze_modal
+        w=self.window
+        proj=example_project('3d_cantilever')
+        proj.combinations['=1.0D']=proj.combinations.pop(next(iter(proj.combinations)))
+        proj.validate()
+        w.load_project(proj)
+        self.modal.show();panel=self.modal.panel
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.modal.result=analyze_modal(w.project,ModalSettings('=1.0D',1,direction='Y'))
+        self.modal.state,self.modal.session,self.modal.revision='Current',w.project_session,w.revision
+        self.modal.changed.emit();self.app.processEvents()
+        panel.draw()
+        lines=panel.figure.axes[0].get_lines()
+        # Lines per member: 0=original, 1=deformed, 2..4=ticks at x=0.25, 0.5, 0.75 (indices 6, 12, 18 of linspace(0,1,25))
+        self.assertEqual(len(lines),5)
+        orig=np.column_stack(lines[0].get_data_3d())
+        deformed=np.column_stack(lines[1].get_data_3d())
+        self.assertGreater(float(np.linalg.norm(deformed[12]-orig[12])),1e-3)
+        for line_idx,sample_idx in ((2,6),(3,12),(4,18)):
+            tick=np.column_stack(lines[line_idx].get_data_3d())
+            midpoint=0.5*(tick[0]+tick[1])
+            self.assertLess(float(np.linalg.norm(midpoint-deformed[sample_idx])),1e-9)
+        with tempfile.TemporaryDirectory() as directory:
+            out=Path(directory)/'modes.csv'
+            with patch.object(QFileDialog,'getSaveFileName',return_value=(str(out),'CSV')):
+                panel.export_csv()
+            rows=list(csv_module.reader(out.open(encoding='utf-8',newline='')))
+            meta=rows[0]
+            combo_index=meta.index('Mass combination')+1
+            self.assertEqual(meta[combo_index],"'=1.0D")
+            # Numeric cells stay unescaped parseable floats/ints.
+            grav_index=meta.index('Gravity (in/s²)')+1
+            self.assertGreater(float(meta[grav_index]),0.)
+            self.assertGreater(float(rows[2][1]),0.)

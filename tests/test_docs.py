@@ -99,6 +99,25 @@ class DocsTests(unittest.TestCase):
         nav = tomllib.loads((ROOT/'zensical.toml').read_text())['project']['nav']
         self.assertEqual(len(docs.navigation_paths(nav)), len(set(docs.navigation_paths(nav))))
 
+    def test_generated_footer_and_authored_tutorials_stay_in_sync_with_code(self):
+        pages = docs.page_sources()
+        self.assertIn('published rc4 wheel', pages['automation/mcp.md'])
+        self.assertNotIn('published rc1 wheel', pages['automation/mcp.md'])
+        mcp_tutorial = (ROOT/'docs/tutorials/mcp-recipes.md').read_text(encoding='utf-8')
+        for stale in ('unilateral_max_iterations', 'unilateral_load_steps', 'unilateral_tolerance', '- `"equilibrium"`'):
+            self.assertNotIn(stale, mcp_tutorial)
+        self.assertIn('"iteration_limit"', mcp_tutorial)
+        settlements = (ROOT/'docs/tutorials/supports-settlements-and-springs.md').read_text(encoding='utf-8')
+        for stale in ('settlement_dx', 'settlement_dy', 'settlement_dz'):
+            self.assertNotIn(stale, settlements)
+        self.assertIn('settlement_y = -0.5', settlements)
+        guide = (ROOT/'GUIDE.md').read_text(encoding='utf-8')
+        self.assertIn('Compression only (+normal)', guide)
+        self.assertNotIn('Compression only (-normal)', guide)
+        self.assertIn('plate v6', guide)
+        self.assertIn('`joint_springs`', guide)
+        self.assertIn('"iterative"', guide)
+
 
 if __name__ == '__main__':
     unittest.main()

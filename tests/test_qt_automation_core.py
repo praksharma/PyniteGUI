@@ -419,6 +419,72 @@ class AutomationCoreTests(unittest.TestCase):
         self.assertTrue(status["data"]["error"])
         self.assertTrue(self.window.model_findings.list.count())
 
+    def test_iterative_with_inclined_support_preserves_iteration_metadata_on_node_reads(self):
+        from pynitegui.qt.model import Project, Load
+        project = Project()
+        project.add_member((0., 0.), (120., 0.))
+        project.add_member((0., 0.), (120., 60.))
+        project.add_member((120., 0.), (120., 60.))
+        project.members["M2"].kind = "truss"
+        project.members["M2"].behavior = "tension_only"
+        project.nodes["N1"].support = "pin"
+        project.nodes["N2"].support = "inclined"
+        project.nodes["N2"].support_angle = 30.0
+        project.loads["L1"] = Load("L1", "N3", "FY", -10.0)
+        project.analysis_method = "iterative"
+        project.validate()
+        with contextlib.redirect_stdout(io.StringIO()):
+            result = analyze(project)
+        self.window.load_project(project)
+        self.window.analysis_job_session = self.window.project_session
+        self.window.analysis_revision = self.window.revision
+        self.window.analysis_finished(result, "")
+        nodes = self.invoke("read_results", session_id=self.window.project_session, kind="nodes")
+        self.assertTrue(nodes["ok"], nodes)
+        data = nodes["data"]
+        self.assertIn("inclined_supports", data)
+        self.assertIn("iteration_summary", data)
+        self.assertTrue(data["iteration_summary"]["converged"])
+        self.assertIn("active_state_note", data)
+
+    def test_load_project_isolates_analysis_status_and_rejects_prior_session_job_ids(self):
+        from pynitegui.qt.modal import ModalSettings, analyze_modal
+        from pynitegui.qt.modal_jobs import controller as modal_controller
+        self.permissions.set_group("Analysis", True)
+        # 1. Failed static job on Project A must not leak into Project B.
+        self.window.edit("Supports", lambda project: [setattr(node, "support", "free") for node in project.nodes.values()])
+        with patch.object(QMessageBox, "warning"):
+            started = self.invoke("run_analysis", **self.identity())
+            self.assertTrue(started["ok"], started)
+            old_static_job = started["data"]["job_id"]
+            self.wait_until(lambda: self.window.thread is None)
+        self.window.load_project(example_project("portal"))
+        status = self.invoke("analysis_status", session_id=self.window.project_session)
+        self.assertTrue(status["ok"], status)
+        self.assertIsNone(status["data"]["job_id"])
+        self.assertIsNone(status["data"]["job_session_id"])
+        self.assertEqual(status["data"]["error"], "")
+        self.assertIsNone(status["data"]["snapshot"])
+        rejected = self.invoke("analysis_status", session_id=self.window.project_session, job_id=old_static_job)
+        self.assertFalse(rejected["ok"])
+        self.assertEqual(rejected["error"]["code"], "unknown_job")
+        # 2. Modal job on Project A must not leak analysis_kind, job_id, modes, or snapshot into Project B.
+        self.window.load_project(example_project("official_modal"))
+        modal = modal_controller(self.window)
+        with contextlib.redirect_stdout(io.StringIO()):
+            modal.result = analyze_modal(self.window.project, ModalSettings("Mass", 3, gravity=386.4))
+        modal.state, modal.session, modal.revision, modal.job_id = "Current", self.window.project_session, self.window.revision, "modal-job-1"
+        self.window.analysis_kind, self.window.analysis_job_id, self.window.analysis_job_session = "modal", "modal-job-1", self.window.project_session
+        self.window.load_project(example_project("simple_beam"))
+        status2 = self.invoke("analysis_status", session_id=self.window.project_session)
+        self.assertTrue(status2["ok"], status2)
+        self.assertIsNone(status2["data"]["job_id"])
+        self.assertIsNone(status2["data"]["snapshot"])
+        self.assertNotIn("available_modes", status2["data"])
+        rejected_modal = self.invoke("analysis_status", session_id=self.window.project_session, job_id="modal-job-1")
+        self.assertFalse(rejected_modal["ok"])
+        self.assertEqual(rejected_modal["error"]["code"], "unknown_job")
+
 
 if __name__ == "__main__":
     unittest.main()

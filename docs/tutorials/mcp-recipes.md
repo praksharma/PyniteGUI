@@ -43,10 +43,11 @@ With **Require token** unchecked while stopped (token-free loopback mode):
 ```
 
 !!! tip "Enable Write & Analysis Permissions"
-    In **Tools > Automation Server**, `read_model`, `read_schema`, `read_units`, `analysis_status`,
-    and result reads start enabled. Enable the **Model Edits** (`apply_batch`) and **Analysis**
-    (`run_analysis`, `run_modal_analysis`, `run_pushover_analysis`, `cancel_analysis`) switches
-    before running mutation or solver tools. Click **Enter MCP mode** in the status bar to grant
+    In **Tools > Automation Server**, **Model reads** (`read_model`, `read_schema`, `read_units`)
+    and **Result reads** (`read_results`, `read_modal_results`, `read_pushover_results`) start enabled.
+    Enable **Model edits** (`apply_batch`) and **Analysis** (`run_analysis`, `run_modal_analysis`,
+    `run_pushover_analysis`, `analysis_status`, `cancel_analysis`) before running mutation, polling,
+    or solver tools. Click **MCP mode** in the status bar to grant
     exclusive editor control while your agent works.
 
 ---
@@ -63,12 +64,11 @@ Always start by calling `read_model` without arguments to obtain the active wind
 }
 ```
 
-Subsequent reads in the same session can omit the schema payload to save tokens:
+Subsequent reads can omit the schema payload to save tokens (`read_model` takes no `session_id` argument):
 
 ```json
 // Tool: read_model
 {
-  "session_id": "a1b2c3d4e5f6...",
   "include_schema": false
 }
 ```
@@ -132,9 +132,11 @@ single undo step:
     }},
     {"op": "set", "collection": "settings", "value": {
       "analysis_method": "iterative",
-      "unilateral_max_iterations": 40,
-      "unilateral_load_steps": 10,
-      "unilateral_tolerance": 1e-9
+      "iteration_limit": 40,
+      "load_steps": 10,
+      "member_tolerance": 1e-9,
+      "translation_tolerance": 1e-10,
+      "rotation_tolerance": 1e-12
     }}
   ]
 }
@@ -208,7 +210,6 @@ analysis:
 Supported `read_results` `kind` values:
 - `"nodes"` (displacements and support reactions)
 - `"members"` (end forces and solver extrema)
-- `"equilibrium"` (independent global force/moment balance rows)
 - `"joint_springs"` (extension, axial force, and active state)
 - `"active_states"` and `"iterations"` (Iterative elastic unilateral status and convergence history)
 - `"surface_elements"` (coupled slab element centre moments, membrane stresses, and shear recovery metadata)

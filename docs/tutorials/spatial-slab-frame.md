@@ -11,7 +11,7 @@ This tutorial covers three spatial workflows in Brecon:
 
 ## 1. Build a 3D Frame Bay
 
-1. Choose **File > New 3D Frame** (or convert an existing 2D project with **Tools > Create 3D Copy**).
+1. Choose **File > New 3D Frame** (or convert an existing 2D project with **File > Create 3D Copy**).
 2. In the top 3D toolbar, select a work plane (`XY`, `XZ`, or `YZ`) and plane offset, or open
    **Edit > Model Tables…** to enter exact `X, Y, Z` coordinates (global `+Y` is vertical).
 3. For rapid generation of a single-bay 3D frame (`240 in` along X, `180 in` along Z, `144 in` height along Y),
@@ -110,7 +110,7 @@ Brecon also supports structures connected entirely by axial **Joint Springs** (`
 between existing joints—either in 2D (`joint_spring_series`, `joint_spring_one_way`) or 3D
 (`3d_joint_spring_network`).
 
-1. Open **File > Examples > Joint Springs > 3D Joint Spring Network** (or open **Edit > Joint Springs…**
+1. Open **File > Examples > Joint Springs > 3D Joint Spring Network** (or open **Tools > Joint Springs…**
    in any model with at least two nodes).
 2. Each spring defines an explicit axial stiffness $k$ (in force/length units, e.g. `kip/in` or `N/mm`)
    and an action mode (`Bilateral`, `Tension only`, or `Compression only`). One-way springs use

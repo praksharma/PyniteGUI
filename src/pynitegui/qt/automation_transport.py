@@ -53,7 +53,7 @@ def build_application(bridge, permissions, token, port, network_event, *, requir
                      "Inputs use canonical inch-kip; result outputs use the units named in their headers. "
                      "Angles are degrees and load positions are member fractions. "
                      "Read read_model.schema or call read_schema before constructing edits; never guess fields. "
-                     "Supports are node fields: support=free/pin/roller/fixed/custom, and restraint_* flags for custom. "
+                     "Supports are node fields: support=free/pin/roller/fixed/custom/inclined, with restraint_* flags for custom (and optional additional global restraints for 3D inclined). "
                      "Edits require enabled desktop permissions and expected_revision. Files are opened/saved by the user.")
 
     async def call(name, arguments):
@@ -92,12 +92,12 @@ def build_application(bridge, permissions, token, port, network_event, *, requir
                                                snapshot_id=snapshot_id, offset=offset, limit=limit, surface_id=surface_id))
 
     @server.tool(description=TOOLS["apply_batch"][1] + " Canonical inch-kip inputs. Operations: "
-                 "put/delete on nodes,members,loads,materials,sections,combinations; 3D also surfaces, surface_pressures and surface_supports; put/delete key on load_cases; "
+                 "put/delete on nodes,members,loads,materials,sections,joint_springs,combinations; 3D also surfaces, surface_pressures and surface_supports; put/delete key on load_cases; "
                  "set value on settings. Each operation has op,collection,key,value. Entity put merges fields; "
                  "deletion requires explicit dependent-reference updates in the same batch. All operations validate together. "
                  "REQUIRED WORKFLOW: read_model then inspect its schema or call read_schema; do not guess fields. "
-                 "Nodes: x,y (+z in 3D), support=free/pin/roller/fixed/custom; custom uses restraint_x/y/rz "
-                 "(+z/rx/ry in 3D) booleans. There is no supports object or fixX field. "
+                 "Nodes: x,y (+z in 3D), support=free/pin/roller/fixed/custom/inclined; custom (and 3D inclined additional global restraints) use restraint_x/y/rz "
+                 "(+z/rx/ry in 3D) booleans; inclined uses support_angle (+support_elevation in 3D). There is no supports object or fixX field. "
                  "Members: start/end node IDs, material/section IDs, kind=frame/truss. "
                  "Loads: target node/member ID, direction, magnitude, kind=point/distributed, case, position/end_position fractions. "
                  "Distributed loads use magnitude and end_magnitude; equal for uniform. See read_schema for allowed directions and all fields. "

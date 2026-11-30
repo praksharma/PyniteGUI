@@ -516,7 +516,8 @@ Remaining three scripts are unchecked:
   and vertical displacements, story lateral stiffness, wall rigidity, automatic
   pier & coupling-beam identification and internal force summation
   (`P, V, M, M/(VL), M/(VH)`) with table/CSV export, six-component global
-  equilibrium checks, and both official PyNite shear wall adaptations
+  equilibrium checks, strict plate v6 schema migration (preserving v5
+  mat-foundation compatibility), and both official PyNite shear wall adaptations
   (`Shear Wall - Basic.py` and `Shear Wall - Advanced.py`).
 - [ ] Extend the plate pilot to general membrane behaviour; validate new
   formulations before engineering claims. Combined face stresses remain deferred.

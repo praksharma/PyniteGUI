@@ -212,3 +212,85 @@ class AutomationModeTests(unittest.TestCase):
         self.assertFalse(self.window.mcp_mode)
         self.assertTrue(self.window.centralWidget().isEnabled())
         self.assertFalse(self.window.mcp_mode_button.isEnabled())
+
+    def test_modal_and_pushover_windows_lock_immediately_on_enter_and_unlock_on_exit(self):
+        from pynitegui.qt.modal_jobs import controller as modal_controller
+        from pynitegui.qt.pushover_jobs import controller as pushover_controller
+        self.window.load_project(example_project("steel_redistribution"))
+        self.window.show()
+        modal = modal_controller(self.window)
+        pushover = pushover_controller(self.window)
+        modal.show()
+        pushover.show()
+        self.app.processEvents()
+        try:
+            self.assertTrue(modal.panel.solve.isEnabled())
+            self.assertTrue(pushover.panel.solve.isEnabled())
+            self.assertTrue(pushover.panel.materials.isEnabled())
+            self.assertTrue(pushover.panel.sections.isEnabled())
+            self.enable()
+            self.app.processEvents()
+            self.assertFalse(modal.panel.solve.isEnabled())
+            self.assertFalse(pushover.panel.solve.isEnabled())
+            self.assertFalse(pushover.panel.materials.isEnabled())
+            self.assertFalse(pushover.panel.sections.isEnabled())
+            QTest.mouseClick(modal.panel.solve, Qt.MouseButton.LeftButton)
+            QTest.mouseClick(pushover.panel.solve, Qt.MouseButton.LeftButton)
+            self.app.processEvents()
+            self.assertIsNone(self.window.thread)
+            self.server.permissions.set_group("Model edits", True)
+            model = self.invoke("read_model")["data"]
+            edited = self.invoke("apply_batch", session_id=model["session_id"], expected_revision=model["revision"],
+                                 operations=[{"op": "set", "collection": "settings", "value": {"grid": 24.0}}])
+            self.assertTrue(edited["ok"], edited)
+            self.window.mcp_mode_button.click()
+            self.app.processEvents()
+            self.assertFalse(self.window.mcp_mode)
+            self.assertTrue(modal.panel.solve.isEnabled())
+            self.assertTrue(pushover.panel.solve.isEnabled())
+            self.assertTrue(pushover.panel.materials.isEnabled())
+            self.assertTrue(pushover.panel.sections.isEnabled())
+        finally:
+            if modal.panel is not None:
+                modal.panel.close()
+            if pushover.panel is not None:
+                pushover.panel.close()
+
+    def test_mcp_mode_preserves_client_window_controls_and_menu_bar(self):
+        from PySide6.QtWidgets import QMenuBar
+        from pynitegui.qt.window_controls import attach_window_controls
+        controls = attach_window_controls(self.window)
+        self.window.show()
+        self.app.processEvents()
+        container = self.window.menuWidget()
+        menu_bar = container.findChild(QMenuBar)
+        self.assertIsNotNone(menu_bar)
+        menus_before = [action.text() for action in menu_bar.actions()]
+        self.assertTrue(controls.isVisible())
+        self.enable()
+        self.app.processEvents()
+        self.assertIs(self.window.menuWidget(), container)
+        self.assertTrue(controls.isVisible())
+        self.assertTrue(controls.isEnabled())
+        self.assertFalse(menu_bar.isEnabled())
+        self.assertEqual([action.text() for action in menu_bar.actions()], menus_before)
+        self.window.mcp_mode_button.click()
+        self.app.processEvents()
+        self.assertIs(self.window.menuWidget(), container)
+        self.assertTrue(controls.isVisible())
+        self.assertTrue(menu_bar.isEnabled())
+        self.assertEqual([action.text() for action in menu_bar.actions()], menus_before)
+
+    def test_leaving_mcp_mode_restores_live_cancel_button_availability(self):
+        self.assertFalse(self.window.cancel_analysis_action.isEnabled())
+        self.enable()
+        self.window.cancel_analysis_action.setEnabled(True)
+        self.window.analysis_cancel_button.show()
+        self.window.mcp_mode_button.click()
+        self.assertFalse(self.window.mcp_mode)
+        self.assertTrue(self.window.analysis_cancel_button.isEnabled())
+        # Reverse: entering while enabled and finishing during MCP mode leaves it disabled on exit.
+        self.enable()
+        self.window.cancel_analysis_action.setEnabled(False)
+        self.window.mcp_mode_button.click()
+        self.assertFalse(self.window.analysis_cancel_button.isEnabled())
