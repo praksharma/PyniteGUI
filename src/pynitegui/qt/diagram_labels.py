@@ -59,18 +59,21 @@ class DiagramLabel(Annotation):
         # draw retries every label, so zooming or resizing can reveal them again.
 
 
-def add_diagram_label(ax, text, point, color, background, member=False):
+def label_layout(ax):
     layout = getattr(ax, "_diagram_label_layout", None)
     if layout is None:
         layout = LabelLayout()
         ax.add_artist(layout)
         ax._diagram_label_layout = layout
-    label = DiagramLabel(text, point, layout, color, background, member)
+    return layout
+
+
+def add_diagram_label(ax, text, point, color, background, member=False):
+    label = DiagramLabel(text, point, label_layout(ax), color, background, member)
     ax.add_artist(label)
     return label
 
 
 def reserve_annotation(ax, artist):
-    layout = getattr(ax, "_diagram_label_layout", None)
-    if layout is not None:
-        layout.obstacles.append(artist)
+    # Symbols drawn before the first label must still be avoided.
+    label_layout(ax).obstacles.append(artist)

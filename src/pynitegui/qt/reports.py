@@ -316,7 +316,8 @@ def result_table(project, result, kind):
 
 
 def csv_text(value):
-    if isinstance(value, str) and value.lstrip().startswith(("=", "+", "-", "@")):
+    """Neutralize spreadsheet formula prefixes on text; numbers stay numeric."""
+    if isinstance(value, str) and (value.startswith(("\t", "\r")) or value.lstrip().startswith(("=", "+", "-", "@"))):
         return "'" + value
     return value
 
@@ -375,7 +376,8 @@ def report_html(project, result, source="Untitled", options=None, *, image_urls=
     if iterative is not None and (options.model or options.nodes or options.members):
         from .unilateral import active_state_table
         active_headers, active_rows = active_state_table(project,result)
-        sections.append(f"<h2>Unilateral Active State</h2><p>Converged in {iterative['iterations']} active-set iterations across {iterative['load_steps']} load step(s). Trial bar force is tension-positive; inactive bars carry zero force. Spring trial is global displacement. Neutral contacts are within the switch tolerance.</p>"+html_table(active_headers,active_rows))
+        # Envelope-only headers omit the single combination, so name it here.
+        sections.append(f"<h2>Unilateral Active State | {escape(result.combination)}</h2><p><b>Combination:</b> {escape(result.combination)} | <b>Factors:</b> {escape(factors)}<br>Converged in {iterative['iterations']} active-set iterations across {iterative['load_steps']} load step(s). Trial bar force is tension-positive; inactive bars carry zero force. Spring trial is global displacement. Neutral contacts are within the switch tolerance.</p>"+html_table(active_headers,active_rows))
     if spatial and project.surfaces:
         sections.append("<p><b>Experimental coupled rectangular Quad slabs:</b> shared solver nodes transfer loads to physical frame members. Generated __S nodes are result-only. Connections use coincident centrelines/mid-surfaces, without eccentric offsets or composite connectors. Local slab contours/probes and CSV are available in Results → Slabs; these frame reports do not include slab field tables. Surface edge restraints use global DOFs and are additional to node supports. Design checks are not included.</p>")
     if options.model:

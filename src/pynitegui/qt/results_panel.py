@@ -128,6 +128,11 @@ class ResultsPanel(QWidget):
     def clear(self, project):
         self.project, self.result = project, None
         self.joint_table.setRowCount(0);self.tabs.setTabVisible(self.joint_tab,False)
+        # Unilateral rows belong to the discarded snapshot, never to the new model.
+        for table, tab in ((self.active_states, self.active_tab), (self.iterations, self.iteration_tab)):
+            table.clearContents()
+            table.setRowCount(0)
+            self.tabs.setTabVisible(tab, False)
         self.equilibrium = None
         self.selections = []
         self.members_loaded = False

@@ -214,6 +214,30 @@ class CoupledEditorTests(unittest.TestCase):
         self.assertEqual(panel.table.rowCount(), 0)
         self.assertFalse(window.results_panel.tabs.isTabVisible(window.results_panel.surface_tab))
 
+    def test_slab_csv_escapes_formula_names_without_touching_numbers(self):
+        import csv
+        window = self.window
+        window.project.set_combination("=2*Gravity", {"Gravity": 2.})
+        with contextlib.redirect_stdout(io.StringIO()):
+            result = analyze(window.project).for_combination("=2*Gravity")
+        window.analysis_revision = window.revision
+        window.analysis_finished(result, "")
+        panel = window.results_panel.surfaces
+        panel.set_snapshot(window.project, window.result)
+        panel.ensure_loaded()
+        with TemporaryDirectory() as directory:
+            path = Path(directory)/"slab.csv"
+            panel.write_csv(path)
+            with path.open(newline="", encoding="utf-8") as stream:
+                rows = list(csv.reader(stream))
+        self.assertEqual(rows[0][3], "'=2*Gravity")
+        self.assertEqual(rows[0][5], "Floor")
+        data = rows[5:]
+        self.assertEqual(len(data), 48)
+        values = [float(value) for row in data for value in row[1:10] if value]
+        self.assertTrue(any(value < 0 for value in values))
+        self.assertFalse(any(value.startswith("'") for row in data for value in row))
+
     def test_nonsquare_yz_plot_support_preview_and_offcentre_probe_use_recipe_axes(self):
         from coupled_validation import membrane_patch, quiet_solve
         from pynitegui.qt.surface_support_dialog import SurfaceSupportDialog

@@ -4,6 +4,7 @@ import io
 import os
 import unittest
 from types import SimpleNamespace
+import numpy as np
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 from PySide6.QtWidgets import QApplication
 from pynitegui.qt.analysis import analyze
@@ -39,6 +40,39 @@ class InspectionTests(unittest.TestCase):
         self.assertAlmostEqual(member_values(project, result, "M1", 60)[2], -300)
         with self.assertRaises(ValueError):
             member_values(project, result, "M1", 241)
+
+    def test_near_coincident_load_breaks_keep_the_one_sided_jump(self):
+        from pynitegui.qt.diagrams import member_breaks, sample_member
+        from pynitegui.qt.spatial_model import SpatialLoad, SpatialMember, SpatialNode, SpatialProject
+        from pynitegui.qt.spatial_results import inspect_member, member_breaks as spatial_breaks, sampled_member
+        project = Project()
+        project.add_member((0, 0), (120, 0))
+        project.nodes["N1"].support = "pin"
+        project.nodes["N2"].support = "roller"
+        project.loads["L1"] = Load("L1", "M1", "FY", -20., .5)
+        project.loads["L2"] = Load("L2", "M1", "FY", -.1, .5 + 1e-12, "distributed", -.1, 1.)
+        with contextlib.redirect_stdout(io.StringIO()):
+            result = analyze(project)
+        self.assertEqual(member_breaks(project, "M1")[1], [0., 60., 120.])
+        left, right = (member_values(project, result, "M1", 60., side)[1] for side in ("left", "right"))
+        self.assertAlmostEqual(left - right, 20., places=5)
+        data = sample_member(project, result, "M1")
+        index = np.where(np.diff(data["x"]) == 0)[0][0]
+        self.assertAlmostEqual(data["shear"][index] - data["shear"][index + 1], 20., places=5)
+        spatial = SpatialProject()
+        spatial.nodes["N1"] = SpatialNode("N1", 0, 0, z=0, support="fixed")
+        spatial.nodes["N2"] = SpatialNode("N2", 120, 0, z=0, support="fixed")
+        spatial.members["M1"] = SpatialMember("M1", "N1", "N2")
+        spatial.loads["L1"] = SpatialLoad("L1", "M1", "FY", -20., .5)
+        spatial.loads["L2"] = SpatialLoad("L2", "M1", "FY", -.1, .5 + 1e-12, "distributed", -.1, 1.)
+        with contextlib.redirect_stdout(io.StringIO()):
+            spatial_result = analyze(spatial)
+        self.assertEqual(spatial_breaks(spatial, "M1", spatial_result)[1], [0., 60., 120.])
+        left, right = (inspect_member(spatial, spatial_result, "M1", 60., side)[1] for side in ("left", "right"))
+        self.assertAlmostEqual(left - right, 20., places=5)
+        xs, values, _ = sampled_member(spatial, spatial_result, "M1")
+        index = np.where(np.diff(xs) == 0)[0][0]
+        self.assertAlmostEqual(values[index, 1] - values[index + 1, 1], 20., places=5)
 
     def test_end_and_extrema_rows(self):
         project, result = example()

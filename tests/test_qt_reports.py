@@ -100,6 +100,25 @@ class ReportTests(unittest.TestCase):
             self.assertEqual(rows[2]["x (in)"], "")
             self.assertEqual(list(Path(directory).iterdir()), [path])
 
+    def test_csv_text_escapes_text_prefixes_but_not_numbers(self):
+        from pynitegui.qt.reports import csv_text
+        for value in ("=1.2D+1.6L", "+D", "-D", "@SUM(A1)", " =x", "\tcmd", "\rcmd"):
+            self.assertEqual(csv_text(value), "'" + value)
+        for value in (-1.5, -2, 0., "Service", "1.2D+1.6L", None):
+            self.assertEqual(csv_text(value), value)
+
+    def test_envelope_report_names_unilateral_active_state_combination(self):
+        from pynitegui.qt.examples import example_project
+        project = example_project("official_tension_braced")
+        result = solve(project)
+        options = ReportOptions(model=True, nodes=False, members=False, diagrams=(),
+                                envelope_combinations=tuple(project.combinations))
+        html = report_html(project, result, options=options)
+        self.assertNotIn("<b>Combination:</b> " + result.combination + " | <b>Factors:</b>", html.split("<h2")[0])
+        section = html[html.index("Unilateral Active State"):]
+        self.assertTrue(section.startswith("Unilateral Active State | " + result.combination))
+        self.assertIn("<b>Combination:</b> " + result.combination, section[:300])
+
     def test_stale_export_never_overwrites_file(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "results.csv"
