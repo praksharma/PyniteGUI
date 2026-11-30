@@ -84,7 +84,7 @@ def viewport_payload(window):
         members.append(definition)
     extent = max((max(n.coords[i] for n in project.nodes.values()) - min(n.coords[i] for n in project.nodes.values())
                   for i in range(3)), default=0) if project.nodes else 0
-    if result is not None and project.surfaces:
+    if result is not None and (project.surfaces or project.joint_springs):
         peak = max(peak, *(math.sqrt(sum(value*value for value in values[:3])) for values in result.displacements.values()))
     mode = window.deformation_mode.currentData()
     visible = result is not None and window.deformed_action.isChecked()
@@ -134,7 +134,13 @@ def viewport_payload(window):
     from .spatial_surfaces import surface_payloads
     from .geometry_tools import preview_geometry
     from .joint_springs import payload as spring_payload
-    return {"nodes": nodes, "members": members, "jointSprings":spring_payload(window),
+    springs = spring_payload(window)
+    if result is not None:
+        for item in springs:
+            spring = project.joint_springs[item["name"]]
+            item["endpoints"] = [list(project.nodes[spring.start].coords), list(project.nodes[spring.end].coords)]
+            item["displacements"] = [list(result.displacements[spring.start][:3]), list(result.displacements[spring.end][:3])]
+    return {"nodes": nodes, "members": members, "jointSprings": springs,
             "geometryPreview": preview_geometry(project, getattr(window, "geometry_preview", None)),
             "surfaceMeshes": surface_payloads(project, result, window.load_filter.currentData() if window.view.show_loads.isChecked() else False) if window.surface_visibility_action.isChecked() and window.visible_ids is None else [],
             "loads": loads if window.view.show_loads.isChecked() else [], "grid": project.grid, "colors": colors(),

@@ -136,3 +136,36 @@ class OrganizationUITests(unittest.TestCase):
         request["target"][1] = 150.5
         bridge.move_node(json.dumps(request))
         self.assertEqual(w.project.nodes[node].y, 150.5)
+
+    def test_level_precision_preserved_and_failed_group_rename_keeps_active_isolation(self):
+        from unittest.mock import patch
+        from PySide6.QtWidgets import QMessageBox
+        w = self.w
+        w.load_project(example_project("3d_space_frame"))
+        exact = 144.123456789
+        w.edit("Add precise level", lambda p: p.levels.update(Precise=exact))
+        w.edit("Groups", lambda p: (
+            set_group(p, "G1", [("members", "M1")]),
+            set_group(p, "G2", [("members", "M2")]),
+        ))
+        show_group(w, "G1", True)
+        d = OrganizationDialog(w)
+        try:
+            items = [d.levels.item(i).data(256) for i in range(d.levels.count())]
+            d.levels.setCurrentRow(items.index("Precise"))
+            d.use_plane()
+            self.assertEqual(w.view.offset.property("original_value"), exact)
+            d.save_level()
+            self.assertEqual(w.project.levels["Precise"], exact)
+
+            group_items = [d.groups.item(i).data(256) for i in range(d.groups.count())]
+            d.groups.setCurrentRow(group_items.index("G1"))
+            d.group_name.setText("G2")
+            with patch.object(QMessageBox, "warning") as warning:
+                d.rename_group()
+                warning.assert_called_once()
+            self.assertEqual(w.isolated_group, "G1")
+            self.assertEqual(w.selections, [("members", "M1")])
+        finally:
+            d.close()
+            d.deleteLater()

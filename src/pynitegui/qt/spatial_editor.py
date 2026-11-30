@@ -107,6 +107,68 @@ def load_fields(form, project, load):
     return fields, values
 
 
+def update_inspector_results(window):
+    project, result, form = window.project, window.result, window.form
+    if result is None or getattr(project, "dimension", "2D") != "3D":
+        return
+    if len(window.selections) == 1 and window.selected[0] == "surfaces":
+        name = window.selected[1]
+        mapping = getattr(result.solver, "_pynitegui_surfaces", {}).get(name)
+        if mapping:
+            peak = max(math.sqrt(sum(v*v for v in result.displacements[n][:3])) for n in mapping["nodes"])
+            text = f"{project.units.to_display(peak, 'length'):.6g} {project.units.length}"
+            label = window.inspector.findChild(QLabel, "surface_peak_displacement")
+            if label is None:
+                label = QLabel(text)
+                label.setObjectName("surface_peak_displacement")
+                inspect = QPushButton("Inspect Slab Results")
+                inspect.setObjectName("surface_results_show")
+                def show_results():
+                    window.results_dock.show()
+                    window.results_panel.tabs.setCurrentWidget(window.results_panel.surfaces)
+                    window.results_panel.surfaces.ensure_loaded()
+                inspect.clicked.connect(show_results)
+                insert_at = max(0, form.rowCount() - 1)
+                form.insertRow(insert_at, "Peak displacement", label)
+                form.insertRow(insert_at + 1, inspect)
+            else:
+                label.setText(text)
+    elif window.selected and window.selected[0] == "members":
+        name = window.selected[1]
+        entity = project.members.get(name)
+        if entity is None or entity.kind != "frame":
+            return
+        if any(any(flags[:3]) for flags in entity.spatial_releases):
+            from .spatial_results import member_end_translations
+            parts = []
+            for end, values in zip(("Start", "End"), member_end_translations(result, name)):
+                parts.append(end+": "+", ".join(f"{axis} {project.units.to_display(float(value), 'length'):.6g}" for axis, value in zip(("DX", "DY", "DZ"), values)))
+            text = "\n".join(parts)+f" {project.units.length}\nMember-side local motions; released values can differ from the joint."
+            motion = window.inspector.findChild(QLabel, "spatial_member_end_translations")
+            if motion is None:
+                motion = QLabel(text)
+                motion.setObjectName("spatial_member_end_translations")
+                motion.setWordWrap(True)
+                form.insertRow(max(0, form.rowCount() - 3), "Member-end translations (local)", motion)
+            else:
+                motion.setText(text)
+        if any(any(flags) for flags in entity.rotation_releases):
+            solver = result.solver.members[name]
+            parts = list(solver.sub_members.values())
+            rotations = (parts[0].d(result.combination)[3:6, 0], parts[-1].d(result.combination)[9:12, 0])
+            # Bending slopes are uniquely recovered even if the shared nodal
+            # rotation is undefined. Uniform twist can remain a free gauge.
+            text = "\n".join(f"{end}: RY {r[1]:.6g}, RZ {r[2]:.6g} rad" for end, r in zip(("Start", "End"), rotations))
+            motion = window.inspector.findChild(QLabel, "spatial_member_end_rotations")
+            if motion is None:
+                motion = QLabel(text)
+                motion.setObjectName("spatial_member_end_rotations")
+                motion.setWordWrap(True)
+                form.insertRow(max(0, form.rowCount() - 3), "Member-end bending rotations", motion)
+            else:
+                motion.setText(text)
+
+
 def populate_inspector(window):
     from .app import number, unit_number, unit_value
     project, form = window.project, window.form
@@ -144,7 +206,7 @@ def populate_inspector(window):
             case.currentTextChanged.connect(load_case_value)
             form.addRow("Pressure case", case)
             form.addRow(project.units.pressure, pressure)
-            normal_label = {"XY": "+Z", "XZ": "-Y", "YZ": "+X"}[definition.plane] if definition.generator == "rectangle" else "Element-local (geometry only)"
+            normal_label = {"XY": "+Z", "XZ": "-Y", "YZ": "-X"}[definition.plane] if definition.generator == "rectangle" else "Element-local (geometry only)"
             form.addRow("Positive pressure", QLabel(normal_label))
             apply = QPushButton("Apply Pressure")
             apply.setObjectName("surface_pressure_apply")
@@ -174,24 +236,12 @@ def populate_inspector(window):
                 label = QLabel(summary)
                 label.setWordWrap(True)
                 form.addRow("Edge restraints", label)
-            if window.result is not None:
-                mapping = getattr(window.result.solver, "_pynitegui_surfaces", {}).get(name)
-                if mapping:
-                    peak = max(math.sqrt(sum(v*v for v in window.result.displacements[n][:3])) for n in mapping["nodes"])
-                    form.addRow("Peak displacement", QLabel(f"{project.units.to_display(peak, 'length'):.6g} {project.units.length}"))
-                    inspect = QPushButton("Inspect Slab Results")
-                    inspect.setObjectName("surface_results_show")
-                    def show_results():
-                        window.results_dock.show()
-                        window.results_panel.tabs.setCurrentWidget(window.results_panel.surfaces)
-                        window.results_panel.surfaces.ensure_loaded()
-                    inspect.clicked.connect(show_results)
-                    form.addRow(inspect)
         else:
             form.addRow("Selected", QLabel(str(len(window.selections))))
         delete = QPushButton("Delete Selected")
         delete.clicked.connect(window.delete_selected)
         form.addRow(delete)
+        update_inspector_results(window)
         return
     if len(window.selections) > 1:
         from .bulk_edit import populate_bulk_inspector
@@ -306,24 +356,6 @@ def populate_inspector(window):
         label = QLabel("\n".join(f"{axis}: " + ", ".join(f"{value:.3g}" for value in row) for axis, row in zip(("x", "y", "z"), axes)))
         label.setWordWrap(True)
         form.addRow("Local axes (XYZ)", label)
-        if window.result is not None and entity.kind == "frame" and any(any(flags[:3]) for flags in entity.spatial_releases):
-            from .spatial_results import member_end_translations
-            parts = []
-            for end, values in zip(("Start", "End"), member_end_translations(window.result, name)):
-                parts.append(end+": "+", ".join(f"{axis} {project.units.to_display(float(value), 'length'):.6g}" for axis, value in zip(("DX", "DY", "DZ"), values)))
-            motion = QLabel("\n".join(parts)+f" {project.units.length}\nMember-side local motions; released values can differ from the joint.")
-            motion.setWordWrap(True)
-            form.addRow("Member-end translations (local)", motion)
-        if window.result is not None and entity.kind == "frame" and any(any(flags) for flags in entity.rotation_releases):
-            solver = window.result.solver.members[name]
-            parts = list(solver.sub_members.values())
-            rotations = (parts[0].d(window.result.combination)[3:6, 0], parts[-1].d(window.result.combination)[9:12, 0])
-            # Bending slopes are uniquely recovered even if the shared nodal
-            # rotation is undefined. Uniform twist can remain a free gauge.
-            text = "\n".join(f"{end}: RY {r[1]:.6g}, RZ {r[2]:.6g} rad" for end, r in zip(("Start", "End"), rotations))
-            motion = QLabel(text)
-            motion.setWordWrap(True)
-            form.addRow("Member-end bending rotations", motion)
     else:
         form.addRow("Type", QLabel(entity.kind.capitalize()))
         fields, custom_values = load_fields(form, project, entity)
@@ -361,6 +393,7 @@ def populate_inspector(window):
         button.setObjectName("spatial_split")
         button.clicked.connect(window.split_selected_member)
         form.addRow(button)
+        update_inspector_results(window)
 
 
 def add_load(window):

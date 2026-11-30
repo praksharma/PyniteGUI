@@ -19,7 +19,7 @@ renderer.autoClear = false;
 renderer.info.autoReset = false;
 function notifyOrientation(index){window.pyniteBridge?.orientation(index);window.dispatchEvent(new CustomEvent('viewOriented',{detail:index}));}
 const gizmo = new OrientationGizmo(camera,controls,renderer,orient,notifyOrientation,stopMotion);
-controls.addEventListener('start',()=>notifyOrientation(7));
+controls.addEventListener('start',()=>{camera.up.set(0,1,0);notifyOrientation(7);});
 controls.enableDamping = true;
 controls.screenSpacePanning = true;
 scene.add(new THREE.HemisphereLight(0xffffff, 0x708080, 2));
@@ -133,6 +133,7 @@ function update(payload,dragPreview=false) {
     const geometry=new THREE.BufferGeometry().setFromPoints(spring.points.map(vector));
     const material=spring.active?new THREE.LineBasicMaterial({color:c.support}):new THREE.LineDashedMaterial({color:c.muted,dashSize:span*.015,gapSize:span*.008});
     const symbol=new THREE.Line(geometry,material);symbol.computeLineDistances();group.add(symbol);
+    if(data.deformed&&spring.endpoints&&spring.displacements)line(spring.endpoints.map((p,i)=>vector(p).addScaledVector(vector(spring.displacements[i]),data.factor)),c.load);
     if(data.labels)label(spring.name,vector(spring.points[Math.floor(spring.points.length/2)]),c.label);
   }
   // Candidate geometry is decorative: never add it to picking/box selection.
@@ -219,7 +220,10 @@ function fit() {
   for(const line of data.geometryPreview?.lines||[])points.push(...line.map(vector));
   points.push(...(data.geometryPreview?.nodes||[]).map(vector));
   for(const symbol of supports)for(const sign of [-1,1])points.push(symbol.center.clone().addScalar(sign*span*.02));
-  if(data.deformed)for(const m of data.members)if(m.points)points.push(...m.points.map((p,i)=>vector(p).addScaledVector(vector(m.displacements[i]),data.factor)));
+  if(data.deformed){
+    for(const m of data.members)if(m.points)points.push(...m.points.map((p,i)=>vector(p).addScaledVector(vector(m.displacements[i]),data.factor)));
+    for(const s of data.jointSprings||[])if(s.endpoints&&s.displacements)points.push(...s.endpoints.map((p,i)=>vector(p).addScaledVector(vector(s.displacements[i]),data.factor)));
+  }
   for(const member of data.members)points.push(...diagramPoints(member,data.diagram));
   framePoints(points,Math.max(data.grid*5,1));
 }
@@ -331,7 +335,7 @@ function exportImage(){
   }
   return canvas.toDataURL('image/png');
 }
-window.pyniteViewer={update,fit,focus,orient,cancel,state:()=>({objects:group.children.length,drawCalls:renderer.info.render.calls,resources:{...renderer.info.memory},labelCache:labelTextures.state(),rebuilds,incrementalUpdates,camera:camera.position.toArray(),target:controls.target.toArray(),selection:data.selection,dragging:nodeDrag.active(),nodes:data.nodes.map(node=>({name:node.name,position:node.position}))}),project:position=>{const p=vector(position).project(camera);return[(p.x+1)*innerWidth/2,(1-p.y)*innerHeight/2];}};
+window.pyniteViewer={update,fit,focus,orient,cancel,state:()=>({objects:group.children.length,drawCalls:renderer.info.render.calls,resources:{...renderer.info.memory},labelCache:labelTextures.state(),rebuilds,incrementalUpdates,camera:camera.position.toArray(),up:camera.up.toArray(),target:controls.target.toArray(),selection:data.selection,dragging:nodeDrag.active(),nodes:data.nodes.map(node=>({name:node.name,position:node.position}))}),project:position=>{const p=vector(position).project(camera);return[(p.x+1)*innerWidth/2,(1-p.y)*innerHeight/2];}};
 window.pyniteViewer.exportImage=exportImage;
 window.pyniteViewer.diagnostics=()=>{
   const gl=renderer.getContext(),debug=gl.getExtension('WEBGL_debug_renderer_info');

@@ -300,6 +300,24 @@ class LiveAnalysisTests(unittest.TestCase):
         self.assertEqual(window.results_panel.analysis_state, "Current")
         self.assertFalse(window.cancel_analysis_action.isEnabled())
 
+    def test_joint_spring_only_schedules_and_last_member_deletion_resets_cancel(self):
+        window = self.window
+        self.enable()
+        self.edit_load(-7)
+        self.assertTrue(window.cancel_analysis_action.isEnabled())
+        window.edit("Delete last member", lambda p: p.delete("members", "M1"))
+        self.assertFalse(window.live_analysis.pending)
+        self.assertFalse(window.cancel_analysis_action.isEnabled())
+
+        window.load_project(example_project("joint_spring_series"))
+        self.assertFalse(window.project.members)
+        self.assertTrue(window.project.joint_springs)
+        self.assertTrue(window.live_analysis.pending)
+        self.assertTrue(window.cancel_analysis_action.isEnabled())
+        window.edit("Delete springs", lambda p: p.joint_springs.clear())
+        self.assertFalse(window.live_analysis.pending)
+        self.assertFalse(window.cancel_analysis_action.isEnabled())
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -83,7 +83,15 @@ def check_candidate(original, candidate):
     # intersections/overlaps. Independent disconnected copies are intentional.
     def problems(project):
         result = set()
+        node_names = list(project.nodes)
+        for i, first in enumerate(node_names):
+            for second in node_names[i+1:]:
+                if math.dist(coordinates(project, first), coordinates(project, second)) <= TOL:
+                    result.add(f"Node collision between {first} and {second}. Enable explicit coincident-node reuse or change the placement.")
         names = list(project.members)
+        for name, member in project.members.items():
+            if math.dist(coordinates(project, member.start), coordinates(project, member.end)) <= TOL:
+                result.add(f"Member {name}: length must be finite and endpoints must be distinct.")
         for i, first in enumerate(names):
             for second in names[i+1:]:
                 try:
@@ -354,8 +362,9 @@ def preview_geometry(original, plan):
         if old is None or points != [list(coordinates(original, n)) for n in (old.start, old.end)]:
             lines.append(points)
     from .joint_springs import geometry
+    dims = 3 if spatial(candidate) else 2
     old_links = {row["name"]: row["points"] for row in geometry(original)}
     for row in geometry(candidate):
         if row["points"] != old_links.get(row["name"]):
-            lines.extend([[a, b] for a, b in zip(row["points"], row["points"][1:])])
+            lines.extend([[a[:dims], b[:dims]] for a, b in zip(row["points"], row["points"][1:])])
     return {"nodes": nodes, "lines": lines}
