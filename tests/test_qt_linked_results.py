@@ -111,6 +111,23 @@ class LinkedResultTests(unittest.TestCase):
         self.assertTrue(all(table.rowCount() == 0 for table in panel.tables.values()))
         self.assertFalse(panel.tabs.isEnabled())
 
+    def test_clear_hides_stale_unilateral_active_state_and_iterations(self):
+        self.window.load_project(example_project('official_tension_braced'))
+        with contextlib.redirect_stdout(io.StringIO()):
+            result = analyze(self.window.project)
+        self.window.analysis_revision = self.window.revision
+        self.window.analysis_finished(result, '')
+        panel = self.window.results_panel
+        self.assertTrue(panel.tabs.isTabVisible(panel.active_tab))
+        self.assertTrue(panel.tabs.isTabVisible(panel.iteration_tab))
+        self.assertGreater(panel.active_states.rowCount(), 0)
+        self.assertGreater(panel.iterations.rowCount(), 0)
+        self.window.edit('Move', lambda p: setattr(p.nodes['N2'], 'y', p.nodes['N2'].y + 1))
+        self.assertIsNone(panel.result)
+        for table, tab in ((panel.active_states, panel.active_tab), (panel.iterations, panel.iteration_tab)):
+            self.assertFalse(panel.tabs.isTabVisible(tab))
+            self.assertEqual(table.rowCount(), 0)
+
     def test_spatial_components_and_inactive_rotations(self):
         panel = self.solved('3d_tripod')
         self.assertEqual(panel.tables['displacements'].columnCount(), 7)

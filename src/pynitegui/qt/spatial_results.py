@@ -13,6 +13,57 @@ QUANTITIES = ("axial", "shear_y", "shear_z", "torque", "moment_y", "moment_z", "
 LABELS = ("N", "Vy", "Vz", "T", "My", "Mz", "dy", "dz")
 UNITS = ("force", "force", "force", "moment", "moment", "moment", "length", "length")
 DIAGRAM_AXES = (1, 1, 2, 1, 2, 1)
+MOMENT_KINDS = ("moment", "torque", "moment_y", "moment_z")
+# Canonical kip / kip-in. Solver round-off on a true-zero component (for
+# example torsion of a centroidally loaded member) must not be amplified into a
+# full-height diagram or a saturated colour map.
+ABSOLUTE_NOISE = 1e-9
+RELATIVE_NOISE = 1e-9
+
+
+def noise_floor(kind, force_peak, moment_peak, extent):
+    """Largest magnitude of one diagram component still treated as numerical zero.
+
+    The floor is relative to the largest sampled force/moment of the same
+    snapshot, converted through the model extent, so genuinely small loads in a
+    lightly loaded model remain visible.
+    """
+    extent = max(float(extent), 1.)
+    scale = (max(moment_peak, force_peak * extent) if kind in MOMENT_KINDS else
+             max(force_peak, moment_peak / extent))
+    return max(ABSOLUTE_NOISE, RELATIVE_NOISE * scale)
+
+
+def sample_noise_floor(kind, samples, extent):
+    """Noise floor from canonical spatial sample arrays (N, Vy, Vz, T, My, Mz, ...)."""
+    samples = [sample for sample in samples if len(sample)]
+    forces = max((float(np.abs(sample[:, :3]).max()) for sample in samples), default=0.)
+    moments = max((float(np.abs(sample[:, 3:6]).max()) for sample in samples), default=0.)
+    return noise_floor(kind, forces, moments, extent)
+
+
+def break_tolerance(length):
+    """Stations closer than this are one physical boundary (PyNite resolves 1e-10)."""
+    return max(length * 1e-8, 1e-8)
+
+
+def merge_breaks(stations, length):
+    """Sorted member boundaries with near-coincident interior stations merged.
+
+    Without merging, two loads 1e-12 apart leave a sub-ULP segment, so the
+    one-sided probe offset collapses onto the boundary and misses a load jump.
+    """
+    tolerance = break_tolerance(length)
+    interior = []
+    for station in sorted(stations):
+        if tolerance < station < length - tolerance and (not interior or station - interior[-1] > tolerance):
+            interior.append(station)
+    return [0., *interior, length]
+
+
+def probe_epsilon(gap, length):
+    """One-sided query offset, kept inside the adjacent segment yet resolvable."""
+    return min(gap / 4, max(length * 1e-8, 1e-8))
 
 
 def diagram_metadata(project, result, kind, scale, samples):
@@ -25,6 +76,8 @@ def diagram_metadata(project, result, kind, scale, samples):
     peak = max(abs(low), abs(high))
     extent = max(max(n.coords[i] for n in project.nodes.values()) - min(n.coords[i] for n in project.nodes.values())
                  for i in range(3))
+    if peak <= sample_noise_floor(kind, samples, max(extent, project.grid)):
+        peak = 0.
     quantity = UNITS[index]
     return {"kind": kind, "label": LABELS[index], "axis": DIAGRAM_AXES[index],
             "factor": .15 * max(extent, project.grid) * scale / peak if peak else 0.,
@@ -85,21 +138,19 @@ def truss_motion(result, name, distance):
 def member_breaks(project, name, result=None):
     definition = project.members[name]
     length = math.dist(project.nodes[definition.start].coords, project.nodes[definition.end].coords)
-    breaks = {0., length}
+    breaks = []
     for load in project.loads.values():
         if load.target == name:
-            breaks.add(load.position * length)
+            breaks.append(load.position * length)
             if load.kind == "distributed":
-                breaks.add(load.end_position * length)
+                breaks.append(load.end_position * length)
     if result is not None:
         solver = result.solver.members[name]
         origin = (solver.i_node.X, solver.i_node.Y, solver.i_node.Z)
         for sub in solver.sub_members.values():
             for node in (sub.i_node, sub.j_node):
-                station = math.dist(origin, (node.X, node.Y, node.Z))
-                if all(abs(station-boundary) > max(length*1e-10, 1e-10) for boundary in breaks):
-                    breaks.add(station)
-    return length, sorted(breaks)
+                breaks.append(math.dist(origin, (node.X, node.Y, node.Z)))
+    return length, merge_breaks(breaks, length)
 
 
 def inspect_member(project, result, name, distance, side="right"):
@@ -114,9 +165,9 @@ def inspect_member(project, result, name, distance, side="right"):
         raise ValueError("Unknown inspection side.")
     query = distance
     for index, boundary in enumerate(boundaries[1:-1], 1):
-        if abs(distance - boundary) <= max(length * 1e-10, 1e-10):
+        if abs(distance - boundary) <= break_tolerance(length):
             gap = min(boundary - boundaries[index - 1], boundaries[index + 1] - boundary)
-            epsilon = min(gap * 1e-5, max(length * 1e-8, 1e-8))
+            epsilon = probe_epsilon(gap, length)
             query = boundary + (epsilon if side == "right" else -epsilon)
             break
     return member_values(result, name, query)
@@ -192,7 +243,7 @@ def _sample_member(project, result, name, length, boundaries):
     for left, right in zip(boundaries, boundaries[1:]):
         xs = np.linspace(left, right, max(3, math.ceil(60 * (right - left) / length) + 1))
         q = xs.copy()
-        epsilon = min((right - left) * 1e-5, max(length * 1e-8, 1e-8))
+        epsilon = probe_epsilon(right - left, length)
         if left:
             q[0] += epsilon
         if right < length:
@@ -258,7 +309,7 @@ def definition_tables(project):
     headers = ["Load", "Target", "Case", "Type", "Direction", "Magnitude / start", "Units", "Start fraction", f"End ({units.intensity})", "End fraction", "Azimuth (deg)", "Elevation (deg)"]
     surfaces = (["Surface", "State", "Type / plane", "Positive pressure", "Thickness ("+units.length+")", "Case", "Normal pressure ("+units.pressure+")"],
                 [[name, "Coupled (experimental)" if project.surface_analysis_enabled else "Geometry only", mesh.element_type+" / "+mesh.plane,
-                  {"XY": "+Z", "XZ": "-Y", "YZ": "+X"}[mesh.plane] if mesh.generator == "rectangle" else "Element-local",
+                  {"XY": "+Z", "XZ": "-Y", "YZ": "-X"}[mesh.plane] if mesh.generator == "rectangle" else "Element-local",
                   units.to_display(mesh.thickness, "length"), case, units.to_display(value, "pressure")]
                  for name, mesh in project.surfaces.items()
                  for case, value in (project.surface_pressures.get(name) or {"None": 0.}).items()])

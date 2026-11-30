@@ -151,6 +151,62 @@ class SpatialReportTests(unittest.TestCase):
         self.assertTrue(any("varying:" in text for text in labels))
         figure.clear()
 
+    def test_in_plane_sign_changing_load_has_no_normal_marker_at_zero(self):
+        project = example_project("3d_cantilever")
+        project.loads.clear()
+        project.loads["L1"] = SpatialLoad("L1", "M1", "FY", 1., .1, "distributed", -1., .7)
+        result = solve(project)
+        figure = Figure()
+        FigureCanvasAgg(figure)
+        ax = figure.add_subplot()
+        draw_report(ax, project, result, samples(project, result), "moment_z", "front", ReportOptions())
+        self.assertFalse([line for line in ax.lines if line.get_marker() in ("x", "o")])
+        self.assertTrue([text for text in ax.texts if getattr(text, "arrow_patch", None) is not None and not text.get_text()])
+        figure.clear()
+        # A genuinely edge-on load still uses the normal-to-view marker.
+        figure = Figure()
+        FigureCanvasAgg(figure)
+        ax = figure.add_subplot()
+        draw_report(ax, project, result, samples(project, result), "moment_z", "top", ReportOptions())
+        self.assertTrue([line for line in ax.lines if line.get_marker() in ("x", "o")])
+        figure.clear()
+
+    def test_round_off_component_is_not_scaled_to_full_height(self):
+        from pynitegui.qt.spatial_model import SpatialMember, SpatialNode, SpatialProject
+        from pynitegui.qt.spatial_results import diagram_metadata, sampled_member
+        project = SpatialProject()
+        project.nodes["N1"] = SpatialNode("N1", 0, 0, z=0, support="fixed")
+        project.nodes["N2"] = SpatialNode("N2", 100, 50, z=30)
+        project.members["M1"] = SpatialMember("M1", "N1", "N2", roll=25)
+        project.loads["L1"] = SpatialLoad("L1", "N2", "FY", -10)
+        result = solve(project)
+        rows = samples(project, result)
+        torque = rows[0][2][:, 3]
+        self.assertGreater(np.abs(torque).max(), 0.)
+        self.assertLess(np.abs(torque).max(), 1e-8)
+        geometry, _ = diagram_geometry(rows, "torque", 20, 120)
+        np.testing.assert_array_equal(geometry[0][2], geometry[0][1])
+        bending, _ = diagram_geometry(rows, "moment_z", 20, 120)
+        self.assertAlmostEqual(float(np.linalg.norm(bending[0][2] - bending[0][1], axis=1).max()), 24.)
+        sampled = [sampled_member(project, result, "M1")[1]]
+        self.assertEqual(diagram_metadata(project, result, "torque", 1., sampled)["factor"], 0.)
+        self.assertGreater(diagram_metadata(project, result, "moment_z", 1., sampled)["factor"], 0.)
+        # A real but small load in a lightly loaded model remains visible.
+        project.loads["L1"].magnitude = -1e-6
+        small = solve(project)
+        self.assertGreater(diagram_metadata(project, small, "moment_z", 1., [sampled_member(project, small, "M1")[1]])["factor"], 0.)
+
+    def test_yz_rectangle_reports_negative_x_positive_pressure(self):
+        from pynitegui.qt.mesh_model import MeshDefinition
+        from pynitegui.qt.spatial_results import definition_tables
+        project = self.project.clone()
+        for plane, expected in (("XY", "+Z"), ("XZ", "-Y"), ("YZ", "-X")):
+            project.surfaces = {"W1": MeshDefinition(name="W1", plane=plane, parameters={"width": 40., "height": 40.},
+                                                     mesh_size=20., thickness=2.)}
+            project.surface_pressures = {"W1": {"Case 1": 1.}}
+            tables = {title: rows for title, _, rows in definition_tables(project)}
+            self.assertEqual(tables["Surface Meshes and Normal Pressures"][0][3], expected)
+
     def test_invalid_views_components_and_dimension_choices(self):
         for field in ("ids", "end_values", "extrema"):
             with self.assertRaisesRegex(ValueError, "boolean"):
