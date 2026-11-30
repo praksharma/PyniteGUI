@@ -55,7 +55,7 @@ def free_basis(model, project):
     return coo_matrix((values, (rows, columns)), shape=(6*len(model.nodes), len(labels))).tocsr(), labels, translations
 
 
-def factor_stiffness(K, basis, labels, translations, length):
+def factor_stiffness(K, basis, labels, translations, length, indefinite=False):
     if not np.isfinite(K.data).all():
         raise ValueError("Support-constraint stiffness contains nonfinite values.")
     S = np.array([length if translation else 1. for translation in translations])
@@ -79,12 +79,23 @@ def factor_stiffness(K, basis, labels, translations, length):
         values, vectors = np.linalg.eigh(normalized.toarray())
         value, mode = values[0], vectors[:, 0]
     else:
+        options = dict(k=1, tol=1e-9, maxiter=max(1000, 5*len(labels)),
+                       v0=np.random.default_rng(0).normal(size=len(labels)))
         try:
-            values, vectors = eigsh(normalized, k=1, which="SA",
-                tol=1e-9, maxiter=max(1000, 5*len(labels)), v0=np.random.default_rng(0).normal(size=len(labels)))
+            if indefinite:
+                values, vectors = eigsh(normalized, which="SA", **options)
+            else:
+                try:
+                    values, vectors = eigsh(normalized, sigma=-max(1e-8, 100*limit), which="LM", **options)
+                except RuntimeError:
+                    values, vectors = eigsh(normalized, which="SA", **options)
         except ArpackNoConvergence as error:
-            raise ValueError("Support-constraint stability check did not converge; no results were accepted.") from error
-        value, mode = values[0], vectors[:, 0]
+            if error.eigenvalues is not None and np.any(error.eigenvalues <= limit):
+                values, vectors = error.eigenvalues, error.eigenvectors
+            else:
+                raise ValueError("Support-constraint stability check did not converge; no results were accepted.") from error
+        index = int(np.argmin(values))
+        value, mode = values[index], vectors[:, index]
     if value <= limit:
         affected = ", ".join(label for label, size in zip(labels, abs(mode)) if size > abs(mode).max()*1e-7)
         raise ValueError("Unstable or ill-conditioned support-constrained model. Affected free coordinates: "+affected+".")
@@ -130,7 +141,9 @@ def solve_inclined(model, project, phase):
         for step in range(31 if second_order else 1):
             if second_order and step:
                 phase(f"P-Delta | {combination}: solving second-order response ({constraint_kind} supports, update {step}/30)")
-            transform, factor, scale = factor_stiffness(stiffness, basis, labels, translations, length)
+            transform, factor, scale = (factor_stiffness(stiffness, basis, labels, translations, length, True)
+                                        if second_order and step
+                                        else factor_stiffness(stiffness, basis, labels, translations, length))
             # Every geometric update also acts on the prescribed physical motion.
             # Keeping only elastic @ lift would lose settlement-induced P-Delta
             # forces, even in a combination with no applied loads.
@@ -158,7 +171,7 @@ def solve_inclined(model, project, phase):
                     limit = np.array([1e-11 if translation else 1e-9 for translation in translations])+1e-10*bound
                     if np.any(abs(residual) > limit):
                         raise FreeEquilibriumError(f"P-Delta support-constraint equilibrium did not converge in {combination} after {step} updates.")
-                    factor_stiffness(stiffness, basis, labels, translations, length)
+                    factor_stiffness(stiffness, basis, labels, translations, length, True)
                 break
             except FreeEquilibriumError:
                 if not second_order or step == 30:

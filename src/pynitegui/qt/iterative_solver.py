@@ -21,7 +21,7 @@ def contacts(model, project):
         if member.behavior == 'bilateral':
             continue
         start, end = model.nodes[member.start], model.nodes[member.end]
-        axis = np.array((end.X-start.X, end.Y-start.Y, end.Z-start.Z))
+        axis = np.array((end.X-start.X, end.Y-start.Y, end.Z-start.Z), dtype=float)
         length = np.linalg.norm(axis)
         axis /= length
         indices = np.r_[6*start.ID+np.arange(3), 6*end.ID+np.arange(3)]
@@ -33,7 +33,7 @@ def contacts(model, project):
     for name,spring in project.joint_springs.items():
         if spring.behavior=='bilateral':continue
         start,end=model.nodes[spring.start],model.nodes[spring.end]
-        axis=np.array((end.X-start.X,end.Y-start.Y,end.Z-start.Z));axis/=np.linalg.norm(axis)
+        axis=np.array((end.X-start.X,end.Y-start.Y,end.Z-start.Z),dtype=float);axis/=np.linalg.norm(axis)
         indices=np.r_[6*start.ID+np.arange(3),6*end.ID+np.arange(3)]
         row=csr_matrix((np.r_[-axis,axis],(np.zeros(6,dtype=int),indices)),shape=(1,size))
         result.append(dict(key=('joint_springs',name),row=row,stiffness=spring.stiffness,

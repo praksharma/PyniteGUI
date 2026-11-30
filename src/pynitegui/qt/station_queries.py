@@ -134,7 +134,7 @@ def governing_stations(project, result, combinations, members, component):
                 for mode in extrema:
                     old = extrema[mode]
                     metric = (lambda v: -v) if mode == "Minimum" else abs if mode == "Absolute extreme" else (lambda v: v)
-                    if old is None or (metric(value) > metric(old["value"]) and not math.isclose(value, old["value"], rel_tol=1e-10, abs_tol=1e-12)):
+                    if old is None or (metric(value) > metric(old["value"]) and not math.isclose(metric(value), metric(old["value"]), rel_tol=1e-10, abs_tol=1e-12)):
                         extrema[mode] = row
     return [{"extreme": mode, **row} for mode, row in extrema.items()]
 
