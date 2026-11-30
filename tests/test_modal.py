@@ -140,3 +140,26 @@ class ModalEngineeringTests(unittest.TestCase):
         np.testing.assert_allclose(r.frequencies,expected,rtol=1e-10)
         p.unit_system='si_mm';converted=solve(p,ModalSettings('Service',3))
         np.testing.assert_allclose(r.frequencies,converted.frequencies,rtol=1e-12)
+
+    def test_sparse_612_coordinate_slender_beam_passes_residual_gate_and_closed_form(self):
+        from pynitegui.qt.model import Node,Member
+        p=Project()
+        for i in range(205):
+            p.nodes[f'N{i}']=Node(f'N{i}',float(i*12),0.,support='pin' if i==0 else 'roller' if i==204 else 'free')
+        for i in range(204):
+            p.members[f'M{i}']=Member(f'M{i}',f'N{i}',f'N{i+1}')
+        p.loads={'L1':Load('L1','N102','FY',-10.)}
+        r=solve(p,ModalSettings('Service',2))
+        L=204*12.;m=10./r.settings.gravity;E=p.materials[p.default_material].E;s=p.sections[p.default_section]
+        expected=np.sqrt([48*E*s.Iz/(m*L**3),2*E*s.A/(m*L)])/(2*math.pi)
+        np.testing.assert_allclose(r.frequencies,expected,rtol=1e-7)
+        self.assertLessEqual(max(r.residuals),1e-7)
+        self.assertLessEqual(r.orthogonality_error,1e-7)
+        with self.assertRaisesRegex(ValueError,'Fewer finite'):
+            solve(p,ModalSettings('Service',3))
+        p.loads={f'W{i}':Load(f'W{i}',f'M{i}','FY',-.01,0.,'distributed',-.01,1.) for i in range(204)}
+        dist=solve(p,ModalSettings('Service',3))
+        continuum=[(k*math.pi/L)**2*math.sqrt(E*s.Iz/(.01/dist.settings.gravity))/(2*math.pi) for k in (1,2,3)]
+        np.testing.assert_allclose(dist.frequencies,continuum,rtol=1e-6)
+        self.assertLessEqual(max(dist.residuals),1e-7)
+        self.assertLessEqual(dist.orthogonality_error,1e-7)
