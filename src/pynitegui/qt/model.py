@@ -625,6 +625,10 @@ class Project:
                 raise ValueError("Invalid member or endpoint reference.")
             if member.start == member.end:
                 raise ValueError("A member needs two different nodes.")
+            a, b = self.nodes[member.start], self.nodes[member.end]
+            length = math.hypot(b.x - a.x, b.y - a.y)
+            if not math.isfinite(length) or length <= 1e-8:
+                raise ValueError(f"Member {name}: length must be finite and endpoints must be distinct.")
             if any(type(value) is not bool for value in (member.release_start, member.release_end,
                     member.release_start_x, member.release_end_x, member.release_start_y, member.release_end_y)):
                 raise ValueError(f"Member {name}: end releases must be true or false.")
@@ -930,7 +934,11 @@ class Project:
             adjacency[member.end].add(member.start)
             for node in self.nodes.values():
                 if node.name not in (member.start, member.end):
-                    fraction = self.member_position(name, node.x, node.y)
+                    try:
+                        fraction = self.member_position(name, node.x, node.y)
+                    except ValueError as error:
+                        issues.append(str(error))
+                        break
                     if fraction is not None and 0 < fraction < 1:
                         issues.append(f"{node.name} lies inside {name}. Use Edit > Connect Intersections to make this connection explicit.")
         for spring in self.joint_springs.values():

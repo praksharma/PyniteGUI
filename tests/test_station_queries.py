@@ -102,6 +102,16 @@ class StationQueryTests(unittest.TestCase):
             governing_stations(p, result, ("Service",), ("M1",), "Mz")
         self.assertEqual(result.snapshot_id, before)
 
+    def test_opposite_sign_absolute_near_tie_keeps_first_combination(self):
+        p = triangle()
+        p.loads = {"L1": Load("L1", "M1", "FY", -10., .5)}
+        p.combinations = {"First": {"Case 1": 1.}, "Reversed": {"Case 1": -(1+1e-13)}}
+        result = solve(p)
+        rows = {row["extreme"]: row for row in governing_stations(p, result, ("First", "Reversed"), ("M1",), "Mz")}
+        self.assertEqual(rows["Absolute extreme"]["combination"], "First")
+        rows = {row["extreme"]: row for row in governing_stations(p, result, ("Reversed", "First"), ("M1",), "Mz")}
+        self.assertEqual(rows["Absolute extreme"]["combination"], "Reversed")
+
     def test_multiple_interior_roots_and_rational_pdelta_contract(self):
         polynomial = Polynomial.fromroots([.13, .44, .83]).integ()
         candidates = segment_candidates(lambda x: polynomial(x/120.), 120.)

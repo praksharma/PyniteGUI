@@ -146,3 +146,45 @@ class SteelPushoverTests(unittest.TestCase):
         r=solve(p,option)
         self.assertFalse(r.complete);self.assertEqual(r.termination,'limit_state')
         self.assertAlmostEqual(abs(r.curve[-1,1]),critical,delta=1.1)
+
+    def test_signed_yield_gradient_mirrors_reversed_push_and_axial_plastic_work(self):
+        from pynitegui.qt.steel_examples import example_project,example_settings
+        from dataclasses import replace
+        for key in ('steel_redistribution','steel_mechanism','3d_steel_weak_axis'):
+            p=example_project(key);option=replace(example_settings(key),steps=200)
+            q=p.clone();q.combinations['Push']={'Push':-1.}
+            a,b=solve(p,option),solve(q,option)
+            self.assertEqual(a.termination,b.termination,key);self.assertEqual(len(a.factors),len(b.factors),key)
+            np.testing.assert_allclose(a.displacements,-b.displacements,atol=1e-10)
+            np.testing.assert_allclose(a.end_forces,-b.end_forces,atol=1e-8)
+            np.testing.assert_allclose(a.phis,b.phis,atol=1e-10)
+        # Associative flow: the plastic axial strain must do positive work for
+        # both tension and compression preload, with mirrored magnitudes.
+        plastic={}
+        for axial in (250.,-250.):
+            p=propped_beam(15.5);p.nodes['N3'].support='roller';p.combinations['Primary']={'D':1.}
+            p.loads['A']=Load('A','N3','FX',axial,case='D')
+            r=solve(p,settings(steps=200,stop_limit=5.))
+            self.assertTrue(r.complete,r.message);self.assertGreater(np.max(r.phis),1.)
+            plastic[axial]=r.displacements[-1,2,0]-r.displacements[0,2,0]
+            self.assertGreater(axial*plastic[axial],0.)
+        self.assertAlmostEqual(plastic[250.],-plastic[-250.],places=10)
+
+    def test_large_sparse_tangent_check_uses_shift_invert_and_fails_closed(self):
+        from unittest.mock import patch
+        from scipy.sparse import csr_matrix
+        from scipy.sparse.linalg import ArpackNoConvergence,eigsh
+        from pynitegui.qt.pushover import check_tangent,prepare_model,StopPushover
+        p=propped_beam();p.members.clear();p.nodes.clear()
+        xs=np.linspace(0.,240.,205)
+        for a,b in zip(xs[:-1],xs[1:]):p.add_member((float(a),0.),(float(b),0.))
+        p.nodes['N1'].support='pin';p.nodes['N205'].support='roller'
+        p.loads={'P':Load('P','N103','FY',-1.,case='Push')}
+        option=PushoverSettings('Primary','Push','N103','DY',10.,('N1','N205'),resultant='FY',steps=5)
+        with contextlib.redirect_stdout(io.StringIO()):model,_,_=prepare_model(p,option,lambda message:None)
+        zero=csr_matrix(model._plastic_elastic.shape)
+        with patch('pynitegui.qt.pushover.eigsh',wraps=eigsh) as spectral:check_tangent(model,zero)
+        self.assertTrue(spectral.called);self.assertEqual(spectral.call_args.kwargs.get('which'),'LM')
+        with patch('pynitegui.qt.pushover.eigsh',side_effect=ArpackNoConvergence('test',None,None)):
+            with self.assertRaisesRegex(StopPushover,'did not converge') as caught:check_tangent(model,zero)
+        self.assertIsInstance(caught.exception,ValueError)
