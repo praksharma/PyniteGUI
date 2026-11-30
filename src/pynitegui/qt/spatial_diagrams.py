@@ -1,6 +1,7 @@
 """Retained spatial member diagrams in both bending planes and torsion."""
 from matplotlib.figure import Figure
 from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg
+from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (QComboBox, QDialog, QDoubleSpinBox, QHBoxLayout, QLabel,
                                QStyle, QTabWidget, QTableWidget, QTableWidgetItem,
                                QToolButton, QVBoxLayout, QWidget)
@@ -14,6 +15,7 @@ from .theme import colors, style_axes
 class SpatialDiagramDialog(QDialog):
     def __init__(self, parent, project, result, selected=None):
         super().__init__(parent)
+        self.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
         self.project, self.result = project.clone(), result
         self.source = str(getattr(parent, "path", None) or "Untitled")
         self.resize(1100, 900)

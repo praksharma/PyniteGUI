@@ -5,7 +5,7 @@ from PySide6.QtCore import QEvent, QObject, QTimer, Qt
 from PySide6.QtGui import QSurface
 from PySide6.QtWidgets import (
     QApplication, QBoxLayout, QFormLayout, QHBoxLayout, QLabel, QMainWindow,
-    QSizePolicy, QStyle, QToolButton, QVBoxLayout, QWidget,
+    QMenuBar, QSizePolicy, QStyle, QToolButton, QVBoxLayout, QWidget,
 )
 
 
@@ -111,6 +111,20 @@ class WindowControls(QWidget):
             super().mouseDoubleClickEvent(event)
 
 
+def menu_bar_for(window):
+    menu = getattr(window, "_client_menu_bar", None)
+    if menu is not None:
+        return menu
+    widget = window.menuWidget() if isinstance(window, QMainWindow) else None
+    if isinstance(widget, QMenuBar):
+        return widget
+    if widget is not None:
+        found = widget.findChild(QMenuBar)
+        if found is not None:
+            return found
+    return window.menuBar() if isinstance(window, QMainWindow) else None
+
+
 def attach_window_controls(window):
     if hasattr(window, "client_controls"):
         return window.client_controls
@@ -127,6 +141,10 @@ def attach_window_controls(window):
         if menu:
             layout.addWidget(menu)
         window.setMenuWidget(container)
+        window._client_menu_bar = menu
+        window._client_menu_container = container
+        if menu is not None:
+            window.menuBar = lambda menu=menu: menu
     elif isinstance(window.layout(), (QBoxLayout, QFormLayout)):
         controls = WindowControls(window)
         layout = window.layout()

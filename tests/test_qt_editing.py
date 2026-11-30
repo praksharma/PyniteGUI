@@ -83,6 +83,18 @@ class EditingTests(unittest.TestCase):
         self.assertEqual(self.window.project.to_dict(), before)
         self.assertEqual(self.window.revision, revision)
 
+    def test_distributed_load_inspector_preserves_six_decimal_positions_on_apply(self):
+        from PySide6.QtWidgets import QPushButton
+        self.window.edit("Add distributed load", lambda p: p.loads.update({
+            "L2": Load("L2", "M1", "FY", -0.05, 0.123456, "distributed", -0.05, 0.654321),
+        }))
+        self.window.select(("loads", "L2"))
+        apply = next(b for b in self.window.inspector.findChildren(QPushButton) if b.text() == "Apply")
+        apply.click()
+        load = self.window.project.loads["L2"]
+        self.assertAlmostEqual(load.position, 0.123456, places=6)
+        self.assertAlmostEqual(load.end_position, 0.654321, places=6)
+
 
 if __name__ == "__main__":
     unittest.main()

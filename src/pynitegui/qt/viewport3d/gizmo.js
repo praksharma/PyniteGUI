@@ -46,18 +46,18 @@ export class OrientationGizmo {
       if(key==='HOME'||positive[key]){event.preventDefault();orient(key==='HOME'?0:(event.shiftKey?negative:positive)[key]);}
     });
   }
-  cancel(){this.helper.animating=false;this.controls.enabled=true;}
+  cancel(){if(this.helper.animating)this.camera.up.set(0,1,0);this.helper.animating=false;this.controls.enabled=true;}
   update(delta){
     if(!this.helper.animating)return false;
     this.helper.update(delta);
     if(!this.helper.animating){
-      this.camera.up.set(0,1,0).applyQuaternion(this.camera.quaternion);
-      this.controls.enabled=true;this.controls.update();
       const direction=this.camera.position.clone().sub(this.controls.target).normalize();
       const type=Object.keys(views).find(type=>direction.dot(new THREE.Vector3(
         type.endsWith('X')?(type.startsWith('pos')?1:-1):0,
         type.endsWith('Y')?(type.startsWith('pos')?1:-1):0,
         type.endsWith('Z')?(type.startsWith('pos')?1:-1):0))>.9999);
+      this.camera.up.set(0,type==='posY'||type==='negY'?0:1,type==='posY'?-1:type==='negY'?1:0);
+      this.controls.enabled=true;this.controls.update();
       if(type)this.notify(views[type]);
     }
     return true;

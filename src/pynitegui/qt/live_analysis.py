@@ -103,8 +103,13 @@ class LiveRecalculation(QObject):
         self.discard()
         from .spatial_surfaces import surface_analysis_issue
         from .analysis_method import analysis_method_issue
-        if (not self.window.project.members or surface_analysis_issue(self.window.project)
+        if (not (self.window.project.members or self.window.project.joint_springs)
+                or surface_analysis_issue(self.window.project)
                 or analysis_method_issue(self.window.project)):
+            if self.window.thread is not None and self.window.analysis_automatic:
+                self.window.cancel_analysis(user_requested=False)
+            elif self.window.thread is None:
+                self.window.cancel_analysis_action.setEnabled(False)
             return
         self.pending = True
         self.timer.start()

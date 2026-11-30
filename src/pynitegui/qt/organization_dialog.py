@@ -105,7 +105,10 @@ class OrganizationDialog(QDialog):
         name = self.key(self.levels)
         self.level_name.setText(name or "")
         if name is not None:
-            self.elevation.setValue(self.window.project.units.to_display(self.window.project.levels[name], "length"))
+            value = self.window.project.levels[name]
+            self.elevation.setValue(self.window.project.units.to_display(value, "length"))
+            self.elevation.setProperty("original_value", value)
+            self.elevation.setProperty("initial_value", self.elevation.value())
 
     def save_group(self):
         self.change("Save group", lambda p: set_group(p, self.group_name.text(), self.window.selections))
@@ -113,8 +116,9 @@ class OrganizationDialog(QDialog):
     def rename_group(self):
         old, new = self.key(self.groups), self.group_name.text()
         isolated = old is not None and getattr(self.window, "isolated_group", None) == old
+        before = dict(self.window.project.groups)
         self.change("Rename group", lambda p: rename_entry(p, "groups", old, new))
-        if isolated and new in self.window.project.groups:
+        if isolated and self.window.project.groups != before and new in self.window.project.groups:
             show_group(self.window, new, True)
 
     def delete_group(self):
@@ -152,6 +156,12 @@ class OrganizationDialog(QDialog):
             return
         name = self.key(self.levels)
         if name is not None:
+            value = self.window.project.levels[name]
             view = self.window.view
             view.plane.setCurrentText("XZ")
-            view.offset.setValue(self.window.project.units.to_display(self.window.project.levels[name], "length"))
+            view.offset.blockSignals(True)
+            view.offset.setValue(self.window.project.units.to_display(value, "length"))
+            view.offset.setProperty("original_value", value)
+            view.offset.setProperty("initial_value", view.offset.value())
+            view.offset.blockSignals(False)
+            view.redraw()

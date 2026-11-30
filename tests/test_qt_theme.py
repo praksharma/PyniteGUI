@@ -112,7 +112,9 @@ class ThemeTests(unittest.TestCase):
     def test_multiple_editors_sync_theme_actions(self):
         other = MainWindow()
         try:
+            self.window.load_project(example_project("3d_space_frame"))
             self.window.set_theme("dark")
+            self.assertEqual(self.window.planar_view.backgroundBrush().color().name(), colors()["canvas"])
             self.assertTrue(other.theme_actions["dark"].isChecked())
             self.assertEqual(other.view.backgroundBrush().color().name(), colors()["canvas"])
         finally:

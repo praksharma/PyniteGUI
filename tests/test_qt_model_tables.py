@@ -37,7 +37,7 @@ class ModelTablesTests(unittest.TestCase):
 
     def cell(self, dialog, kind, key, row=0):
         table = dialog.tables[kind]
-        column = FIELDS[kind].index(key)
+        column = dialog.fields[kind].index(key)
         return table.cellWidget(row, column) or table.item(row, column)
 
     def test_no_op_preserves_all_units_and_full_precision(self):
@@ -221,5 +221,51 @@ class ModelTablesTests(unittest.TestCase):
                 window.manage_model_tables()
             self.assertEqual(window.undo.count(), 0)
         finally:
+            window.close()
+            window.deleteLater()
+
+    def test_spatial_member_headers_prune_deleted_group_entries_and_sync_spring_modes(self):
+        spatial = example_project("3d_space_frame")
+        spatial_dialog = self.dialog(spatial)
+        member_table = spatial_dialog.tables["members"]
+        headers = [member_table.horizontalHeaderItem(i).text() for i in range(member_table.columnCount())]
+        self.assertEqual(len(headers), len(spatial_dialog.fields["members"]))
+        self.assertEqual(headers[:7], ["ID", "Start", "End", "Material", "Section", "Roll (deg)", "Type"])
+        self.assertEqual(headers[7:19], [
+            "Start DX", "Start DY", "Start DZ", "Start RX", "Start RY", "Start RZ",
+            "End DX", "End DY", "End DZ", "End RX", "End RY", "End RZ",
+        ])
+        self.assertEqual(headers[19:], ["Axial behaviour"])
+
+        mode = self.cell(spatial_dialog, "nodes", "spring_x_mode", 0)
+        self.assertFalse(mode.isEnabled())
+        self.cell(spatial_dialog, "nodes", "spring_x", 0).setText("100")
+        self.assertTrue(mode.isEnabled())
+        mode.setCurrentIndex(mode.findData("positive"))
+        self.assertEqual(mode.currentData(), "positive")
+        self.cell(spatial_dialog, "nodes", "spring_x", 0).setText("0")
+        self.assertFalse(mode.isEnabled())
+        self.assertEqual(mode.currentData(), "bilateral")
+        self.assertEqual(spatial_dialog.preview().nodes["N1"].spring_x_mode, "bilateral")
+
+        self.project.add_member((420, 0), (840, 0))
+        self.project.groups = {"G1": {"nodes": ["N3"], "members": ["M2"]}}
+        window = MainWindow()
+        window.load_project(self.project)
+        try:
+            def delete_grouped(dialog):
+                dialog.tables["members"].selectRow(1)
+                dialog.remove_rows("members")
+                dialog.tables["nodes"].selectRow(2)
+                dialog.remove_rows("nodes")
+                dialog.accept()
+                return QDialog.DialogCode.Accepted
+            with patch.object(ModelTablesDialog, "exec", delete_grouped):
+                window.manage_model_tables()
+            self.assertEqual(window.project.groups, {"G1": {"nodes": [], "members": []}})
+            self.assertNotIn("M2", window.project.members)
+            self.assertNotIn("N3", window.project.nodes)
+        finally:
+            window.saved = window.project.to_dict()
             window.close()
             window.deleteLater()

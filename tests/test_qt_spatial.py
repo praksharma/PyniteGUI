@@ -782,6 +782,7 @@ class SpatialWidgetTests(unittest.TestCase):
         self.window.diagrams()
         from pynitegui.qt.spatial_diagrams import SpatialDiagramDialog
         dialog = self.window.findChild(SpatialDiagramDialog)
+        self.assertTrue(dialog.testAttribute(Qt.WidgetAttribute.WA_DeleteOnClose))
         self.assertEqual(len(dialog.figure.axes),8)
         self.window.edit("Geometry",lambda p:setattr(p.nodes["N2"],"z",30))
         self.assertIn("Retained",dialog.snapshot_status.text())
@@ -790,6 +791,45 @@ class SpatialWidgetTests(unittest.TestCase):
         self.assertEqual(options.definition.diagrams,())
         self.assertEqual(options.definition.envelope_combinations,())
         self.assertIn("FZ (kip)",report_html(dialog.project,dialog.result))
+
+    def test_yz_surface_direction_label_inspector_result_refresh_and_orbit_camera_up(self):
+        from pynitegui.qt.mesh_model import MeshDefinition
+        from pynitegui.qt.spatial_surfaces import put_surface
+        w = self.window
+        w.load_project(example_project("3d_slab_frame"))
+        w.project.set_combination("Double", {"Gravity": 2.})
+        w.select(("surfaces", "Floor"))
+        self.assertIsNone(w.inspector.findChild(QLabel, "surface_peak_displacement"))
+        self.result()
+        peak_label = w.inspector.findChild(QLabel, "surface_peak_displacement")
+        self.assertIsNotNone(peak_label)
+        self.assertTrue(w.inspector.findChild(QPushButton, "surface_results_show").isEnabled())
+        first_peak = float(peak_label.text().split()[0])
+        w.select_result_combination("Double")
+        self.assertAlmostEqual(float(peak_label.text().split()[0]), 2. * first_peak, places=4)
+
+        yz_project = SpatialProject()
+        put_surface(yz_project, MeshDefinition(name="Wall", plane="YZ"))
+        w.load_project(yz_project)
+        w.select(("surfaces", "Wall"))
+        texts = [label.text() for label in w.inspector.findChildren(QLabel)]
+        self.assertIn("Positive pressure", texts)
+        self.assertIn("-X", texts)
+
+        w.load_project(example_project("3d_sliding_beam"))
+        w.project.set_combination("Double", {"Case 1": 2.})
+        w.select(("members", "M1"))
+        self.assertIsNone(w.inspector.findChild(QLabel, "spatial_member_end_translations"))
+        self.result()
+        trans_label = w.inspector.findChild(QLabel, "spatial_member_end_translations")
+        self.assertIsNotNone(trans_label)
+        first_text = trans_label.text()
+        w.select_result_combination("Double")
+        self.assertNotEqual(trans_label.text(), first_text)
+
+        viewport_dir = Path(__file__).resolve().parents[1] / "src/pynitegui/qt/viewport3d"
+        self.assertIn("camera.up.set(0,1,0)", (viewport_dir / "viewer.js").read_text())
+        self.assertIn("this.camera.up.set(0,type==='posY'||type==='negY'?0:1,type==='posY'?-1:type==='negY'?1:0)", (viewport_dir / "gizmo.js").read_text())
 
 
 class SpatialExportTests(unittest.TestCase):
