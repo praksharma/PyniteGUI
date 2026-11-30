@@ -101,6 +101,19 @@ class SurfacePlacementTests(unittest.TestCase):
             frame_levels(small)[0].recipe(base)
         self.assertEqual(base.to_dict(), before)
 
+    def test_perimeter_control_lines_deduplicated_within_tolerance(self):
+        from pynitegui.qt.spatial_model import SpatialNode
+        project = SpatialProject()
+        for name, x, z in (("N1", 0., 0.), ("N2", 1., 0.), ("N3", 10., 0.),
+                           ("N4", 0., 10.), ("N5", 1. + 5e-9, 10.), ("N6", 10., 10.)):
+            project.nodes[name] = SpatialNode(name, x, 0., z=z)
+        placement = selected_rectangle(project, [("nodes", n) for n in project.nodes])
+        self.assertEqual(placement.x_control, (1.0,))
+        base = MeshDefinition(parameters={"width": 10., "height": 10.}, mesh_size=2., x_control=[1.0 + 4e-9])
+        fitted = placement.recipe(base)
+        self.assertEqual(len(fitted.x_control), 1)
+        self.assertAlmostEqual(fitted.x_control[0], 1.0, places=8)
+
 
 if __name__ == "__main__":
     unittest.main()

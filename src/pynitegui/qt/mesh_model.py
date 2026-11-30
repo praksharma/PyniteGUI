@@ -31,13 +31,13 @@ RECT_FAMILIES = ("rectangle", "cylinder", "cylinder_ring")
 COUNT_KEYS = ("num_quads", "num_inner_quads", "num_elements")
 
 
-def rectangle_controls(width, height, mesh_size, x_control, y_control, openings):
+def rectangle_controls(width, height, mesh_size, x_control, y_control, openings, *, max_controls=32):
     """Validate upstream rectangle options and bound the pre-opening grid."""
     controls = []
     for values, length in ((x_control, width), (y_control, height)):
-        if not isinstance(values, list) or len(values) > 32 or any(
+        if not isinstance(values, list) or len(values) > max_controls or any(
                 not finite_number(value) or not 0 < value < length for value in values):
-            raise ValueError("Control lines must be up to 32 finite coordinates strictly inside the rectangle.")
+            raise ValueError(f"Control lines must be up to {max_controls} finite coordinates strictly inside the rectangle.")
         controls.append([0., *values, length])
     if not isinstance(openings, list) or len(openings) > 16:
         raise ValueError("Use at most 16 rectangular openings.")
@@ -136,7 +136,7 @@ class MeshDefinition:
     def units(self):
         return UNIT_SYSTEMS[self.unit_system]
 
-    def validate(self):
+    def validate(self, *, max_controls=32):
         if not isinstance(self.name, str) or not self.name.strip() or self.name != self.name.strip():
             raise ValueError("Mesh name must be nonempty without surrounding spaces.")
         if not isinstance(self.generator, str) or self.generator not in GENERATORS:
@@ -171,7 +171,7 @@ class MeshDefinition:
                 raise ValueError(f"{key} must be a positive finite length between 1e-6 and 1e6 inches.")
         p = self.parameters
         if self.generator == "rectangle":
-            return rectangle_controls(p["width"], p["height"], self.mesh_size, self.x_control, self.y_control, self.openings)
+            return rectangle_controls(p["width"], p["height"], self.mesh_size, self.x_control, self.y_control, self.openings, max_controls=max_controls)
         if self.x_control or self.y_control or self.openings:
             raise ValueError("Control lines/openings are available only on rectangular meshes.")
         if self.generator.startswith("annulus") or self.generator == "frustum":
@@ -219,8 +219,8 @@ class MeshDefinition:
         return cls.from_dict(json.loads(Path(path).read_text(), object_pairs_hook=unique_json_object))
 
 
-def generate_mesh(definition):
-    definition.validate()
+def generate_mesh(definition, *, max_controls=32):
+    definition.validate(max_controls=max_controls)
     model = FEModel3D()
     mat = definition.material
     model.add_material(mat.name, mat.E, mat.G, mat.nu, mat.rho)

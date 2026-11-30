@@ -163,11 +163,13 @@ class PlateInspector(QDialog):
                 for key,label in (('recovered_Qx','Recovered Qx'),('recovered_Qy','Recovered Qy')):
                     value=data[key]
                     values.append(f"{label} {value*units.factor('intensity'):.7g} {units.intensity}" if value is not None else f"{label} unavailable ({data['shear_status'].replace('_',' ')})")
-            values += [f"Applied element pressure {data['applied_pressure']*units.factor('pressure'):.7g} {units.pressure}",
-                       f"Target profile pressure {data['target_pressure']*units.factor('pressure'):.7g} {units.pressure}"]
+            is_wall = self.result["definition"].get("analysis_mode", "transverse") == "shear_wall"
+            if not is_wall:
+                values += [f"Applied element pressure {data['applied_pressure']*units.factor('pressure'):.7g} {units.pressure}",
+                           f"Target profile pressure {data['target_pressure']*units.factor('pressure'):.7g} {units.pressure}"]
             if self.result["definition"].get("subgrade_modulus", 0.) > 0:
                 values.append(f"Soil bearing pressure {data['soil_bearing_pressure']*units.factor('pressure'):.7g} {units.pressure}")
-            if self.result["definition"].get("analysis_mode", "transverse") == "shear_wall":
+            if is_wall:
                 values += [f"{key} {data[key]*units.factor('stress'):.7g} {units.stress}" for key in ("Sx", "Sy", "Txy")]
             self.probe.setText(f"{data['element']} | xi {data['xi']:g}, eta {data['eta']:g}\n"
                 + "Local x/y: "+", ".join(f"{v*units.length_factor:.7g}" for v in data["position"])+f" {units.length} | "

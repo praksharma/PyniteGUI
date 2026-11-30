@@ -550,6 +550,82 @@ class PlateWorkspaceTests(unittest.TestCase):
             self.assertEqual([row["ID"] for row in pier_rows], ["P1", "P2", "P3", "B1"])
         dialog.deleteLater()
 
+    def test_shear_wall_mode_switch_clears_transverse_state_labels_and_csv(self):
+        window = self.window
+        self.assertEqual(window.subgrade_mode.itemText(0), "Compression only (+normal)")
+        window.mode_box.setCurrentIndex(window.mode_box.findData("shear_wall"))
+        self.assertTrue(window.apply())
+        self.assertEqual(window.definition.pressure, 0.0)
+        self.assertEqual(window.definition.edges, dict.fromkeys(window.definition.edges, "Free"))
+        # Only wall support and story lines should be drawn (no 4 phantom edge supports).
+        self.assertEqual(len(window.ax.lines), 2)
+        self.assertFalse(window.component.model().item(7).isEnabled())
+        result = analyze_plate(window.definition)
+        window.analysis_finished(result, "")
+        self.assertEqual(window.component.currentText(), "In-plane lateral displacement")
+        self.assertIn("In-plane lateral displacement", window.ax.get_title())
+        window.inspect_results()
+        self.assertNotIn("Applied element pressure", window.inspector.probe.text())
+        with tempfile.TemporaryDirectory() as directory:
+            csv_path = str(Path(directory) / "wall-nodes.csv")
+            with patch("pynitegui.qt.plate_workspace.QFileDialog.getSaveFileName", return_value=(csv_path, "")):
+                window.export_csv()
+            with open(csv_path, newline="") as stream:
+                headers = next(csv.reader(stream))
+            self.assertNotIn("Normal displacement (in)", headers)
+            self.assertNotIn("Normal reaction (kip)", headers)
+            self.assertIn("Lateral displacement u (in)", headers)
+            self.assertIn("Horizontal reaction Rx (kip)", headers)
+
+    def test_plate_loads_dialog_story_rename_rollback_on_validation_failure(self):
+        from pynitegui.qt.official_plate import example_definition
+        from pynitegui.qt.plate_loads import PlateLoadsDialog
+        dialog = PlateLoadsDialog(self.window, example_definition("official_shear_wall_advanced"))
+        try:
+            dialog.wall_stories.cellWidget(0, 0).setText("Level_2")
+            dialog.wall_stories.cellWidget(0, 1).setValue(999.0)  # exceeds wall height 300
+            with patch("pynitegui.qt.plate_loads.QMessageBox.warning") as warning:
+                dialog.accept()
+            warning.assert_called_once()
+            # Fixing the elevation allows acceptance without trapping the renamed story.
+            dialog.wall_stories.cellWidget(0, 1).setValue(300.0)
+            with patch("pynitegui.qt.plate_loads.QMessageBox.warning") as warning:
+                dialog.accept()
+            warning.assert_not_called()
+            self.assertEqual(dialog.definition.wall_stories[0]["name"], "Level_2")
+            self.assertEqual(dialog.definition.wall_loads[0]["story"], "Level_2")
+        finally:
+            dialog.deleteLater()
+
+    def test_configure_loading_allows_fixing_point_loads_after_plane_or_mode_switch(self):
+        from pynitegui.qt.official_plate import example_definition
+        from pynitegui.qt.plate_loads import PlateLoadsDialog
+        for kind in ("plane", "mode"):
+            with self.subTest(kind=kind):
+                window = self.window
+                window.install(example_definition("official_mat_foundation").to_dict())
+                if kind == "plane":
+                    window.plane.setCurrentText("XY")
+                else:
+                    window.mode_box.setCurrentIndex(window.mode_box.findData("shear_wall"))
+                orig_init = PlateLoadsDialog.__init__
+                def init_and_clear(dlg, parent, draft):
+                    orig_init(dlg, parent, draft)
+                    self.assertEqual(dlg.point_loads.rowCount(), 2)
+                    dlg.point_loads.selectRow(1)
+                    dlg.perform("point_loads", "delete")
+                    dlg.point_loads.selectRow(0)
+                    dlg.perform("point_loads", "delete")
+                    dlg.read_inputs()
+                with patch.object(PlateLoadsDialog, "__init__", init_and_clear), \
+                     patch.object(PlateLoadsDialog, "exec", return_value=PlateLoadsDialog.DialogCode.Accepted):
+                    window.configure_loading()
+                if kind == "plane":
+                    self.assertEqual(window.definition.plane, "XY")
+                else:
+                    self.assertEqual(window.definition.analysis_mode, "shear_wall")
+                self.assertEqual(window.definition.point_loads, [])
+
 
 if __name__ == "__main__":
     unittest.main()

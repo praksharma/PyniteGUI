@@ -7,22 +7,26 @@ from PySide6.QtWidgets import (QAbstractItemView, QComboBox, QDialog, QDialogBut
 from .plate_model import PlateDefinition, plate_point_load_directions
 
 
+def _clone_definition(definition):
+    from dataclasses import replace
+    return replace(definition, material=replace(definition.material),
+                   origin=list(definition.origin), x_control=list(definition.x_control),
+                   y_control=list(definition.y_control),
+                   openings=[dict(item) for item in definition.openings],
+                   edges=dict(definition.edges),
+                   additional_pressures=dict(definition.additional_pressures),
+                   combinations={k: dict(v) for k, v in definition.combinations.items()},
+                   pressure_profiles={k: dict(v) for k, v in definition.pressure_profiles.items()},
+                   point_loads=[dict(item) for item in definition.point_loads],
+                   wall_supports=[dict(item) for item in definition.wall_supports],
+                   wall_stories=[dict(item) for item in definition.wall_stories],
+                   wall_loads=[dict(item) for item in definition.wall_loads])
+
+
 class PlateLoadsDialog(QDialog):
     def __init__(self, parent, definition):
         super().__init__(parent)
-        from dataclasses import replace
-        self.definition = replace(definition, material=replace(definition.material),
-                                  origin=list(definition.origin), x_control=list(definition.x_control),
-                                  y_control=list(definition.y_control),
-                                  openings=[dict(item) for item in definition.openings],
-                                  edges=dict(definition.edges),
-                                  additional_pressures=dict(definition.additional_pressures),
-                                  combinations={k: dict(v) for k, v in definition.combinations.items()},
-                                  pressure_profiles={k: dict(v) for k, v in definition.pressure_profiles.items()},
-                                  point_loads=[dict(item) for item in definition.point_loads],
-                                  wall_supports=[dict(item) for item in definition.wall_supports],
-                                  wall_stories=[dict(item) for item in definition.wall_stories],
-                                  wall_loads=[dict(item) for item in definition.wall_loads])
+        self.definition = _clone_definition(definition)
         self.setWindowTitle("Plate Load Cases and Combinations")
         self.resize(1000, 650)
         layout = QVBoxLayout(self)
@@ -75,8 +79,9 @@ class PlateLoadsDialog(QDialog):
         form.addRow("Self-weight multiplier", self.weight_factor)
         density = self.definition.units.to_display(self.definition.material.rho, "density")
         form.addRow("Material weight density", QLabel(f"{density:.8g} {self.definition.units.density}"))
-        self.weight_case.setEnabled(self.definition.plane == "XZ" or self.definition.self_weight_case is not None)
-        self.weight_factor.setEnabled(self.definition.plane == "XZ")
+        is_wall = self.definition.analysis_mode == "shear_wall"
+        self.weight_case.setEnabled((not is_wall and self.definition.plane == "XZ") or self.definition.self_weight_case is not None)
+        self.weight_factor.setEnabled(not is_wall and self.definition.plane == "XZ")
         self.weight_case.setToolTip("Choose the horizontal XZ plane and set material weight density in the main plate controls before enabling self-weight.")
         layout.addLayout(form)
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
@@ -231,6 +236,8 @@ class PlateLoadsDialog(QDialog):
             y_field = unit_number(load["y"], self.definition.units, "length", decimals=8)
             dir_box = QComboBox()
             dir_box.addItems(directions)
+            if load["direction"] not in directions:
+                dir_box.addItem(load["direction"])
             dir_box.setCurrentText(load["direction"])
             quantity = "moment" if load["direction"].startswith("M") else "force"
             mag_field = unit_number(load["magnitude"], self.definition.units, quantity, decimals=8)
@@ -328,9 +335,11 @@ class PlateLoadsDialog(QDialog):
 
     def perform(self, kind, action):
         from .load_cases import CombinationEditor
+        backup = _clone_definition(self.definition)
         self.read_inputs()
         previous = self.selected(kind)
         if action != "add" and previous is None:
+            self.definition = backup
             return
         try:
             if kind == "point_loads":
@@ -409,6 +418,7 @@ class PlateLoadsDialog(QDialog):
                 else:
                     name, accepted = QInputDialog.getText(self, "Add Pressure Case" if action == "add" else "Rename Pressure Case", "Name", text="" if action == "add" else previous)
                     if not accepted:
+                        self.definition = backup
                         return
                     name = name.strip()
                     self.definition.validate_load_name(name)
@@ -433,6 +443,7 @@ class PlateLoadsDialog(QDialog):
                 factors = self.definition.combinations[previous] if action == "edit" else {self.definition.load_case: 1.}
                 editor = CombinationEditor(self, self.definition, name, factors, previous if action == "edit" else None)
                 if editor.exec() != QDialog.DialogCode.Accepted:
+                    self.definition = backup
                     return
                 name, factors = editor.definition
                 if action == "edit":
@@ -442,13 +453,16 @@ class PlateLoadsDialog(QDialog):
                 return
             self.refresh()
         except ValueError as error:
+            self.definition = backup
             QMessageBox.warning(self, "Plate Loading", str(error))
 
     def accept(self):
+        backup = _clone_definition(self.definition)
         self.read_inputs()
         try:
             self.definition.validate()
         except ValueError as error:
+            self.definition = backup
             QMessageBox.warning(self, "Plate Loading", str(error))
             return
         super().accept()

@@ -8,6 +8,14 @@ from .mesh_model import MeshDefinition, RECTANGLE_AXES as PLANE_AXES
 TOLERANCE = 1e-8
 
 
+def _dedupe_controls(values):
+    unique = []
+    for value in sorted(float(v) for v in values):
+        if not unique or value - unique[-1] > TOLERANCE:
+            unique.append(value)
+    return unique
+
+
 @dataclass(frozen=True)
 class RectanglePlacement:
     plane: str
@@ -24,8 +32,8 @@ class RectanglePlacement:
         result.plane, result.origin = self.plane, list(self.origin)
         result.parameters = {"width": self.width, "height": self.height}
         # Retain user openings/control lines; incompatible options fail validation.
-        result.x_control = sorted(set([*result.x_control, *self.x_control]))
-        result.y_control = sorted(set([*result.y_control, *self.y_control]))
+        result.x_control = _dedupe_controls([*result.x_control, *self.x_control])
+        result.y_control = _dedupe_controls([*result.y_control, *self.y_control])
         result.validate()
         return result
 
@@ -51,8 +59,8 @@ def _rectangle(project, names):
     if any(not (near(point[u], low[u]) or near(point[u], high[u])
                 or near(point[v], low[v]) or near(point[v], high[v])) for point in points):
         raise ValueError("Select only the rectangle perimeter, not interior nodes or members.")
-    controls = [tuple(sorted(set(point[axis]-low[axis] for point in points
-                                 if low[axis]+TOLERANCE < point[axis] < high[axis]-TOLERANCE)))
+    controls = [tuple(_dedupe_controls(point[axis]-low[axis] for point in points
+                                       if low[axis]+TOLERANCE < point[axis] < high[axis]-TOLERANCE))
                 for axis in (u, v)]
     return RectanglePlacement(plane, tuple(low), high[u]-low[u], high[v]-low[v], *controls)
 
