@@ -20,9 +20,9 @@ each load combination must be solved independently without superposing individua
    (or **Beam on Compression-Only Springs**).
 2. Inspect the method in **Edit > Analysis Method…**:
    - **Method:** `Iterative elastic`
-   - **Max active-set iterations:** `30` (1–200)
-   - **Load steps:** `10` (1–100)
-   - **Contact tolerance:** `1e-9`
+   - **Maximum active-set iterations:** `30` (1–500)
+   - **Load steps:** `1` (1–100; increase for staged loading)
+   - **Switch tolerances:** Axial force `1e-9 kip`, spring translation `1e-10 in`, spring rotation `1e-12 rad`
 3. Select diagonal brace `Brace1` or `Brace2` to see **Axial behaviour**: `Tension only` (on a truss member).
    On the foundation beam example, select any foundation node to see **DY spring action**: `Negative displacement only (compression)`.
 4. Press **F5** to solve.

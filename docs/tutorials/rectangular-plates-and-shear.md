@@ -121,7 +121,7 @@ for key in ("thin_plate_recovered_shear", "opening_plate_recovered_shear"):
 2. Inspect the mat foundation setup in the main controls:
    - **Plane:** `XZ` (`600 × 300 in` = `50 × 25 ft`), **Thickness:** `12 in` (`1 ft`), **Mesh size:** `12 in` (`1,200` `Quad` elements, `1,290` nodes after removing the `60 × 120 in` opening `OPNG1`).
    - **Edges:** `Left`, `Right`, `Bottom`, `Top` all set to `Free`.
-   - **Subgrade modulus:** `0.1 kip/in3` (`100 pci` = `172.8 kcf`), **Subgrade action:** `Compression only (-normal)` (or switch to `Bilateral` to compare linear bilateral soil springs).
+   - **Subgrade modulus:** `0.1 kip/in3` (`100 pci` = `172.8 kcf`), **Subgrade action:** `Compression only (+normal)` (or switch to `Bilateral` to compare linear bilateral soil springs).
 3. Click **Load Cases / Combinations…** and switch to the **Point loads** tab:
    - Two concentrated loads in case `D` are applied at local `(120, 120) in` (`(10, 10) ft`):
      downward column load `FY = -10 kip` and overturning moment `MZ = +180 kip-in` (`+15 kip-ft`).

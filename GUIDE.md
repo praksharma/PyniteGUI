@@ -564,7 +564,7 @@ coordinates restrained. It is not the separate in-plane shear-wall API.
 **Mat foundations, Winkler soil subgrade and concentrated point loads:** set
 **Subgrade modulus** ($k_s$, force per unit volume, e.g., `kip/in3`, `kip/ft3` or
 `kN/m3`) in the main plate controls and choose **Subgrade action**
-(**Compression only (-normal)** or **Bilateral**). Each generated node receives a
+(**Compression only (+normal)** or **Bilateral**). Each generated node receives a
 transverse support spring of stiffness $k_i = k_s A_{\text{trib},i}$, where
 $A_{\text{trib},i}$ is the sum of one quarter of the area of each attached element
 (accounting for rectangular openings and control-line grading). In
@@ -1086,7 +1086,9 @@ generator geometry, nonblank desktop pixels, fit/orbit and bounded rebuilds.
 
 ### Optional MCP Automation
 
-MCP `settings/set` accepts `analysis_method: "linear" | "p_delta"`. Read the schema
+MCP `settings/set` accepts `analysis_method: "linear" | "p_delta" | "iterative"`
+(plus iterative controls `iteration_limit`, `load_steps`, `member_tolerance`,
+`translation_tolerance`, and `rotation_tolerance`). Read the schema
 before editing. `run_analysis` uses this saved choice and returns
 `unsupported_analysis` for P-Delta models containing unsupported entities.
 `analysis_status.snapshot` and `read_results` include `analysis_method` and
@@ -1185,7 +1187,7 @@ mutation whose response was lost.
 | `run_pushover_analysis` / `read_pushover_results` | Separate first-order steel job and checked accepted-step results; inspect complete/termination and distinguish Partial from Current. See Steel Pushover. |
 | `analysis_status` | Read the latest job's state, phase, identity and snapshot. Static jobs expose `available_combinations`, modal jobs `available_modes`, and steel jobs `step_range`. Optional job ID rejects replaced jobs. |
 | `cancel_analysis` | Cancel the identified running job through the existing cancellation workflow. |
-| `read_results` | Read node/member report rows with snapshot ID, units and current/stale analysis state. Supports solved combination, offset and limit (1–1000). |
+| `read_results` | Read paginated `nodes`, `members`, `joint_springs`, `surface_elements`, `active_states`, or `iterations` report rows with snapshot ID, units and current/stale analysis state. Supports solved combination, offset and limit (1–1000). |
 
 The MCP reference resource `brecon://automation/reference` also documents both
 dimensions. Tool descriptions name the exact support/member/load fields and direct
@@ -1250,12 +1252,14 @@ For example, after obtaining the current session and revision:
 }
 ```
 
-Entity collections are `nodes`, `members`, `loads`, `materials`, `sections` and
-`combinations`; cases use `load_cases` with no value. For `settings`, use `op: "set"`
-and a value containing only `unit_system`, `grid`, `default_material`,
-`default_section`, `default_load_case`, `self_weight_case` or `self_weight_factor`.
-Spatial projects also support `surfaces` and `surface_pressures` collections and
-`settings.surface_analysis_enabled`. Surface `put` merges recipe fields and nested
+Entity collections are `nodes`, `members`, `loads`, `materials`, `sections`,
+`joint_springs` and `combinations`; cases use `load_cases` with no value. For
+`settings`, use `op: "set"` and a value containing only `unit_system`, `grid`,
+`default_material`, `default_section`, `default_load_case`, `self_weight_case`,
+`self_weight_factor`, `analysis_method`, `iteration_limit`, `load_steps`,
+`member_tolerance`, `translation_tolerance` or `rotation_tolerance`. Spatial
+projects also support `surfaces`, `surface_pressures` and `surface_supports`
+collections and `settings.surface_analysis_enabled`. Surface `put` merges recipe fields and nested
 recipe-local material fields; generator `parameters`, control lists and openings
 replace whole values. Copying a full `read_model` recipe is supported; its fixed
 format/version/unit metadata must remain valid. The schema describes all seven
@@ -4783,7 +4787,7 @@ Versions 1 through 4 migrate existing loads into Case 1 with the original
 Service combination. Version 3 point loads and version 4 distributed loads
 remain supported. Versions 1 through 5 migrate to rigid member ends.
 Versions 1 through 6 open in Imperial, preserving their original inch-kip values.
-New 2D saves use version 27 and retain material/section definitions, member
+New 2D saves use version 35 and retain material/section definitions, member
 assignments, load cases, combination factors, the default load case, and each
 member end moment release, plus the selected unit system, point-load angle,
 and custom support restraints. Version 10 adds local force directions and
@@ -4805,8 +4809,8 @@ Malformed files are rejected before replacing the active project. Missing fields
 incorrect collection/entity shapes, unknown entity fields, invalid references,
 boolean/string/nonfinite numerical values, and duplicate JSON keys produce
 readable errors. JSON syntax errors include their line and column. Supported
-planar versions 1 through 15, 21, 23, 25 and 27 are supported; legacy files are migrated without modifying the input; spatial
-versions 16/17/18/19/20/22/24/26/28 require an explicit `dimension: "3D"` marker and are validated separately.
+planar versions 1 through 15, 21, 23, 25, 27, 29, 31, 33 and 35 are supported; legacy files are migrated without modifying the input; spatial
+versions 16/17/18/19/20/22/24/26/28/30/32/34/36/38/40/42 require an explicit `dimension: "3D"` marker and are validated separately.
 Spatial version 17 adds global angular forces with azimuth (`angle`) and
 `elevation`; version 16 axis-based loads migrate without changing their physics.
 Unsupported future versions and angular fields in version 16 are rejected.
@@ -4874,9 +4878,13 @@ Nondefault plastic properties in older versions, missing current fields and
 inconsistent profile/material bindings are rejected.
 Planar **v35** and spatial **v42** add a required root `joint_springs` object with
 explicit name/start/end/stiffness/behavior values. Legacy files migrate to an
-empty collection; a nonempty collection in an older version is rejected. New
-saves use planar v35, spatial v42 and plate v4; standalone plate/mesh definitions
-omit steel properties.
+empty collection; a nonempty collection in an older version is rejected.
+Standalone `.pyniteplate` **v5** adds Winkler soil subgrade springs
+(`subgrade_modulus`, `subgrade_mode`) and concentrated transverse `point_loads`;
+**v6** adds in-plane shear-wall fields (`analysis_mode`, `wall_supports`,
+`wall_stories`, `wall_loads`), migrating v1–v5 files cleanly without breaking
+existing v5 mat-foundation files. New saves use planar v35, spatial v42 and
+plate v6; standalone plate/mesh definitions omit steel properties.
 
 Spatial files retain XYZ, all six restraints/springs, and roll. Unknown/future
 versions are rejected rather than guessed. Node and member identifiers must be
@@ -4888,8 +4896,8 @@ connect it: use Edit > Connect Intersections to create explicit shared endpoints
 Analysis requires one connected structure and rejects overlapping members or
 nodes inside unsplit members, avoiding implicit solver connections. Geometry
 connections use an absolute tolerance of 1e-8 inches. Distributed intensity is
-force per unit member length, not projected length. The connection/splitting commands
-in this section apply to 2D; spatial editing currently requires explicit segments.
+force per unit member length, not projected length. Member splitting, subdivision
+and intersection connection commands work in both 2D and 3D.
 
 Results are invalidated after engineering edits and belong to the analyzed project revision.
 Unit selection changes presentation only and retains valid analysis results.

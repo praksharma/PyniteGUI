@@ -146,7 +146,7 @@ def page_sources(root=ROOT):
                 children.append(f"- [{label}]({relative(destination, page)})")
             body = "\n".join(children)+"\n"
         footer = f"\n\n---\n\nSource: [GUIDE.md](https://github.com/praksharma/PyniteGUI/blob/master/GUIDE.md#{slug(title)}). "
-        footer += "This manual follows the current repository; the published rc1 wheel has a smaller feature set.\n"
+        footer += "This manual follows the current repository; the published rc4 wheel has a smaller feature set.\n"
         output[page] = f"# {display_title}\n\n" + rewrite_links(body.strip(), page) + footer
     for source, page in PROJECT_PAGES.items():
         prefix = ""

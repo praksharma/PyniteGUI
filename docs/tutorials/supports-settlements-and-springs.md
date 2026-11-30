@@ -19,8 +19,8 @@ to an oblique normal vector (3D) while allowing tangential motion:
 2. Select the right support node `N2` and inspect **Properties**:
    - **Support:** `inclined`
    - **Roller tangent (deg):** Angle measured counterclockwise from global $+X$ (`-180°` to `+180°`).
-     Motion is free along the tangent and restrained perpendicular to it; check **Restrain RZ** if
-     rotation is also fixed.
+     Motion is restrained perpendicular to the tangent while tangential translation and `RZ` rotation
+     remain free (use `custom` supports for global `RZ` restraints).
 3. Press **F5** to solve. The reaction vector `(RX, RY)` at `N2` is strictly perpendicular to the
    configured roller tangent, and global equilibrium closes exactly.
 
@@ -31,7 +31,7 @@ to an oblique normal vector (3D) while allowing tangential motion:
 2. Select the inclined node and inspect:
    - **Support:** `inclined`
    - **Normal azimuth (deg)** (`-180°` to `+180°`, from $+X$ toward $+Z$) and **Normal elevation (deg)** (`-90°` to `+90°`, toward $+Y$).
-   - **Local restraint checkboxes:** Restrain normal translation, tangential translations, or global rotations.
+   - **Additional global restraint checkboxes:** Optional global `DX`, `DY`, `DZ`, `RX`, `RY`, or `RZ` restraints added alongside the fixed oblique normal.
 
 [![3D inclined support normal azimuth and elevation controls](../assets/screenshots/spatial-inclined-properties.png)](../assets/screenshots/spatial-inclined-properties.png)
 
@@ -52,8 +52,8 @@ for key in ("inclined_roller", "3d_inclined_roller"):
 
 ## 2. Imposed Support Settlements & Rotations
 
-Prescribed support motions (`settlement_dx`, `settlement_dy`, `settlement_rz` in 2D; plus
-`settlement_dz`, `settlement_rx`, `settlement_ry` in 3D) apply a fixed physical displacement or
+Prescribed support motions (`settlement_x`, `settlement_y`, `settlement_rz`, and `settlement_normal` in 2D; plus
+`settlement_z`, `settlement_rx`, `settlement_ry` in 3D) apply a fixed physical displacement or
 rotation (in length units or radians) at a rigidly restrained DOF across every load combination.
 
 1. Open **File > Examples > 2D Frames > Beam - Support Settlement and Rotation** (`support_settlement`).
@@ -78,7 +78,7 @@ project.add_member((0.0, 0.0), (120.0, 0.0))  # M1
 project.nodes["N1"].support = "fixed"
 project.nodes["N2"].support = "fixed"
 # Impose a 0.5-inch downward settlement at N2 with zero applied external loads
-project.nodes["N2"].settlement_dy = -0.5
+project.nodes["N2"].settlement_y = -0.5
 project.validate()
 
 result = analyze(project)

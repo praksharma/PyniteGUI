@@ -1,7 +1,7 @@
 """Per-window manual input lock with an always-available native release button."""
 from PySide6.QtCore import QObject, QEvent, Signal
 from PySide6.QtGui import QAction
-from PySide6.QtWidgets import QApplication, QDialog, QDockWidget, QToolBar, QWidget
+from PySide6.QtWidgets import QApplication, QDialog, QDockWidget, QMenuBar, QToolBar, QWidget
 from shiboken6 import isValid
 
 
@@ -33,6 +33,14 @@ class AutomationMode(QObject):
             self.set_enabled(False)
         self.action.setEnabled(running)
 
+    def _menu_bar(self):
+        # Never call QMainWindow.menuBar() when client controls use setMenuWidget(container),
+        # because Qt replaces the custom menu widget with a new empty QMenuBar.
+        widget = self.window.menuWidget()
+        if isinstance(widget, QMenuBar):
+            return widget
+        return widget.findChild(QMenuBar) if widget is not None else None
+
     def set_enabled(self, enabled):
         window = self.window
         server = window.automation_server
@@ -50,13 +58,14 @@ class AutomationMode(QObject):
             if hasattr(window, "geometry_panel"):
                 window.geometry_panel.clear_preview()
             window.set_mode("select")
-            window.refresh()  # Explicit handover discards unapplied inspector drafts.
             window.mcp_mode = True
+            window.refresh()  # Explicit handover discards unapplied inspector drafts and syncs mode-aware windows.
             # Application-wide Python filters also wrap private Chromium
             # objects during destruction, which can crash Shiboken on macOS.
             # Keep filters on this editor's known widgets/actions instead.
             self.sync_filters()
-            controls = [window.menuBar(), window.centralWidget(), window.unit_selector,
+            menu_bar = self._menu_bar()
+            controls = [*([menu_bar] if menu_bar is not None else []), window.centralWidget(), window.unit_selector,
                         window.analysis_cancel_button, *window.findChildren(QToolBar),
                         *window.findChildren(QDockWidget), *window.findChildren(QDialog)]
             self.locked = [(control, control.isEnabled()) for control in dict.fromkeys(controls)
@@ -73,7 +82,10 @@ class AutomationMode(QObject):
             self.filtered.clear()
             for control, previously_enabled in self.locked:
                 try:
-                    control.setEnabled(previously_enabled)
+                    if control is window.analysis_cancel_button and control.defaultAction() is not None:
+                        control.setEnabled(control.defaultAction().isEnabled())
+                    else:
+                        control.setEnabled(previously_enabled)
                 except RuntimeError:  # A nonmodal results window may have been destroyed.
                     pass
             self.locked.clear()
@@ -81,6 +93,10 @@ class AutomationMode(QObject):
             window.statusBar().showMessage("Manual controls unlocked")
         self.action.setChecked(enabled)
         self.changed.emit()
+        if hasattr(window, "_modal_controller"):
+            window._modal_controller.changed.emit()
+        if hasattr(window, "_pushover_controller"):
+            window._pushover_controller.changed.emit()
 
     def sync_filters(self):
         if not self.window.mcp_mode:
@@ -107,7 +123,7 @@ class AutomationMode(QObject):
         if self.window.mcp_mode and event.type() in self.INPUT_EVENTS and self.owns(target):
             current = target
             while current is not None and current is not self.window:
-                if current.property("pynitegui_non_model_controls"):
+                if current.property("pynitegui_non_model_controls") or current is getattr(self.window, "client_controls", None):
                     return False
                 current = current.parent()
             return True
