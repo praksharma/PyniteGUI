@@ -27,7 +27,7 @@ def triangular_navier(points,a,b,nu,q,D,terms=80):
 class PlatePressureTests(unittest.TestCase):
     def test_current_schema_old_uniform_migration_and_profile_validation(self):
         d=PlateDefinition(pressure_profiles={'Case 1':{'axis':'y','end_pressure':0.}})
-        self.assertEqual(d.to_dict()['version'],5);self.assertEqual(PlateDefinition.from_dict(d.to_dict()),d)
+        self.assertEqual(d.to_dict()['version'],6);self.assertEqual(PlateDefinition.from_dict(d.to_dict()),d)
         for bad in (None,[],{'Missing':{'axis':'y','end_pressure':0.}},
                     {'Case 1':{'axis':'z','end_pressure':0.}}, {'Case 1':{'axis':'y','end_pressure':True}},
                     {'Case 1':{'axis':'y','end_pressure':float('inf')}},{'Case 1':{'axis':'x','end_pressure':1e7}},

@@ -7,7 +7,7 @@ from PySide6.QtWidgets import (QComboBox, QDialog, QFileDialog, QFormLayout, QHB
     QLabel, QLineEdit, QMessageBox, QPushButton, QScrollArea, QSpinBox, QSplitter,
     QStyle, QTableWidget, QTabWidget, QToolBar, QToolButton, QVBoxLayout, QWidget)
 
-from .mesh_model import (COUNT_KEYS, GENERATORS, RECT_FAMILIES, MeshDefinition,
+from .mesh_model import (COUNT_KEYS, GENERATORS, MAX_MESH_ELEMENTS, RECT_FAMILIES, MeshDefinition,
                          generate_mesh, mesh_export, mesh_quality)
 from .mesh_preview import MeshPreview
 from .units import UNIT_SYSTEMS
@@ -229,7 +229,7 @@ class MeshWorkspace(QDialog):
         if key in COUNT_KEYS or key in ("node_start", "element_start"):
             widget = QSpinBox()
             automatic = key == "num_elements" and self.definition.generator == "cylinder"
-            widget.setRange(0 if automatic else 3 if key in COUNT_KEYS else 1, 1024 if key in COUNT_KEYS else 100000000)
+            widget.setRange(0 if automatic else 3 if key in COUNT_KEYS else 1, MAX_MESH_ELEMENTS if key in COUNT_KEYS else 100000000)
             if automatic:
                 widget.setSpecialValueText("Automatic")
         else:

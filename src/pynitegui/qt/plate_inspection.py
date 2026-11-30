@@ -66,7 +66,8 @@ def plate_probe_table(result, units, probes=None):
     if rect:
         headers += [f"{key} ({units.intensity})" for key in ("Qx", "Qy")]
     if not rect:headers += [f'Recovered {key} ({units.intensity})' for key in ('Qx','Qy')]+['Recovered shear status','Recovered fit']
-    headers += [f'Applied element pressure ({units.pressure})',f'Target profile pressure ({units.pressure})']
+    if not is_wall:
+        headers += [f'Applied element pressure ({units.pressure})',f'Target profile pressure ({units.pressure})']
     if has_subgrade:
         headers += [f'Soil bearing pressure ({units.pressure})']
     if is_wall:
@@ -76,7 +77,7 @@ def plate_probe_table(result, units, probes=None):
         *(row[key]*units.force_factor for key in ("Mx", "My", "Mxy")),
         *([row[key]*units.factor("intensity") for key in ("Qx", "Qy")] if rect else []),
         *([None if row[key] is None else row[key]*units.factor('intensity') for key in ('recovered_Qx','recovered_Qy')] + [row['shear_status'],row['shear_fit_method']] if not rect else []),
-        *(row[key]*units.factor('pressure') for key in ('applied_pressure','target_pressure')),
+        *([row[key]*units.factor('pressure') for key in ('applied_pressure','target_pressure')] if not is_wall else []),
         *([row['soil_bearing_pressure']*units.factor('pressure')] if has_subgrade else []),
         *([row[key]*units.factor('stress') for key in ('Sx', 'Sy', 'Txy')] if is_wall else [])] for row in probes]
     return headers, rows

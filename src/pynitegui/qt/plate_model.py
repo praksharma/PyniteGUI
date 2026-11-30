@@ -18,6 +18,17 @@ PLANES = {"XY": (0, 1, 2, 1), "XZ": (0, 2, 1, -1), "YZ": (2, 1, 0, -1)}
 EDGES = ("Left", "Right", "Bottom", "Top")
 SUBGRADE_MODES = ("compression_only", "bilateral")
 MAX_ELEMENTS = 1600
+MAX_MERGED_CONTROLS = 256
+
+
+def _point_in_opening(px, py, width, height, opening):
+    ox0, oy0 = opening["x_left"], opening["y_bott"]
+    ox1, oy1 = ox0 + opening["width"], oy0 + opening["height"]
+    in_x = (ox0 < px or (math.isclose(ox0, 0., abs_tol=1e-9) and math.isclose(px, 0., abs_tol=1e-9))) and (
+        px < ox1 or (math.isclose(ox1, width, abs_tol=1e-9) and math.isclose(px, width, abs_tol=1e-9)))
+    in_y = (oy0 < py or (math.isclose(oy0, 0., abs_tol=1e-9) and math.isclose(py, 0., abs_tol=1e-9))) and (
+        py < oy1 or (math.isclose(oy1, height, abs_tol=1e-9) and math.isclose(py, height, abs_tol=1e-9)))
+    return in_x and in_y
 
 
 def plate_point_load_directions(plane, analysis_mode="transverse"):
@@ -187,7 +198,8 @@ class PlateDefinition:
         from .shear_wall_model import validate_shear_wall_fields
         validate_shear_wall_fields(self)
         count = self.mesh_definition().validate()
-        if count > MAX_ELEMENTS or self.mesh_definition(include_point_loads=True).validate() > MAX_ELEMENTS:
+        merged_mesh = self.mesh_definition(include_point_loads=True)
+        if count > MAX_ELEMENTS or merged_mesh.validate(max_controls=MAX_MERGED_CONTROLS) > MAX_ELEMENTS:
             raise ValueError(f"Plate pilot is limited to {MAX_ELEMENTS} quads; increase the mesh size.")
         allowed_directions = plate_point_load_directions(self.plane, self.analysis_mode)
         for load in self.point_loads:
@@ -202,10 +214,9 @@ class PlateDefinition:
             if not (0. <= load["x"] <= self.width and 0. <= load["y"] <= self.height):
                 raise ValueError("Point load coordinates must lie on or inside the plate rectangle.")
             for opening in self.openings:
-                if (opening["x_left"] < load["x"] < opening["x_left"] + opening["width"] and
-                        opening["y_bott"] < load["y"] < opening["y_bott"] + opening["height"]):
+                if _point_in_opening(load["x"], load["y"], self.width, self.height, opening):
                     raise ValueError("Point load coordinates cannot lie inside an opening.")
-        mesh = self.mesh_definition(include_point_loads=True)
+        mesh = merged_mesh
         x_points = [0., *mesh.x_control, self.width]
         y_points = [0., *mesh.y_control, self.height]
         for opening in self.openings:
@@ -246,20 +257,28 @@ class PlateDefinition:
 
     def to_dict(self):
         self.validate()
-        data = {"format": "pynitegui-rectangular-plate", "version": 5, "units": "in-kip", **asdict(self)}
+        data = {"format": "pynitegui-rectangular-plate", "version": 6, "units": "in-kip", **asdict(self)}
         data["material"].pop("fy")  # Steel yield data belongs to frame profiles.
         data["material"].pop("shear_modulus")  # Plate formulation derives G.
         return data
 
     @classmethod
     def from_dict(cls, data):
-        if not isinstance(data, dict) or data.get("format") != "pynitegui-rectangular-plate" or type(data.get("version")) is not int or data["version"] not in (1, 2, 3, 4, 5) or data.get("units") != "in-kip":
+        if not isinstance(data, dict) or data.get("format") != "pynitegui-rectangular-plate" or type(data.get("version")) is not int or data["version"] not in (1, 2, 3, 4, 5, 6) or data.get("units") != "in-kip":
             raise ValueError("Unsupported rectangular plate file.")
         values = {key: value for key, value in data.items() if key not in ("format", "version", "units")}
         added = {"element_type", "origin", "x_control", "y_control", "openings", "kx_mod", "ky_mod", "node_start", "element_start", "mesh_name"}
         loading = {"additional_pressures", "combinations", "self_weight_case", "self_weight_factor"}
-        subgrade = {"subgrade_modulus", "subgrade_mode", "point_loads", "analysis_mode", "wall_supports", "wall_stories", "wall_loads"}
-        expected = {item.name for item in fields(cls)} - (added if data["version"] == 1 else set()) - (loading if data["version"] < 3 else set()) - ({"pressure_profiles"} if data["version"] < 4 else set()) - (subgrade if data["version"] < 5 else set())
+        subgrade = {"subgrade_modulus", "subgrade_mode", "point_loads"}
+        shear_wall = {"analysis_mode", "wall_supports", "wall_stories", "wall_loads"}
+        expected = (
+            {item.name for item in fields(cls)}
+            - (added if data["version"] == 1 else set())
+            - (loading if data["version"] < 3 else set())
+            - ({"pressure_profiles"} if data["version"] < 4 else set())
+            - (subgrade if data["version"] < 5 else set())
+            - (shear_wall if data["version"] < 6 else set())
+        )
         if set(values) != expected:
             raise ValueError("Plate file fields do not match the declared version schema.")
         try:
@@ -292,8 +311,8 @@ class PlateDefinition:
 def build_plate(definition):
     """Always regenerate from geometry; mesh node IDs never own assignments."""
     definition.validate()
-    model = generate_mesh(definition.mesh_definition(include_point_loads=True))
-    u, v, normal, _ = PLANES[definition.plane]
+    model = generate_mesh(definition.mesh_definition(include_point_loads=True), max_controls=MAX_MERGED_CONTROLS)
+    u, v, normal, sign = PLANES[definition.plane]
     tributary_areas = dict.fromkeys(model.nodes, 0.0)
     for element in model.meshes[definition.mesh_name].elements.values():
         corners = (element.i_node, element.j_node, element.m_node, element.n_node)
@@ -333,7 +352,7 @@ def build_plate(definition):
             add_pressure(element.name, definition.pressure_for_case(case,center[u],center[v]), case)
     if definition.subgrade_modulus > 0:
         normal_dof = ("DX", "DY", "DZ")[normal]
-        spring_direction = "-" if definition.subgrade_mode == "compression_only" else None
+        spring_direction = ("+" if sign > 0 else "-") if definition.subgrade_mode == "compression_only" else None
         for node_name, trib in tributary_areas.items():
             if trib > 0 and not getattr(model.nodes[node_name], f"support_{normal_dof}"):
                 model.def_support_spring(node_name, normal_dof, definition.subgrade_modulus * trib, spring_direction)
@@ -627,7 +646,7 @@ def analyze_plate(definition, progress=None):
         active_springs = spring_states[combination]
         if definition.subgrade_modulus > 0:
             nodal_bearing_pressure = np.array([
-                (-definition.subgrade_modulus * getattr(model.nodes[name], normal_dof)[combination])
+                (definition.subgrade_modulus * getattr(model.nodes[name], normal_dof)[combination] * sign)
                 if is_active else 0.0
                 for name, is_active in zip(names, active_springs)
             ], dtype=float)
@@ -667,12 +686,16 @@ def analyze_plate(definition, progress=None):
         if any(not np.isfinite(values).all() for values in (displacement, reactions, moments, shears, inspection, nodal_bearing_pressure, element_bearing_pressures, membrane, membrane_inspection) if values is not None):
             raise ValueError(f"Plate analysis returned nonfinite results for {combination}.")
         from .plate_pressure import pressure_coefficients,element_pressures
-        q,gx,gy=pressure_coefficients(definition,factors)
-        pressures=element_pressures(definition,points,cells,factors)
+        if is_wall:
+            q, gx, gy = 0., 0., 0.
+            pressures = np.zeros(len(cells), dtype=float)
+        else:
+            q,gx,gy=pressure_coefficients(definition,factors)
+            pressures=element_pressures(definition,points,cells,factors)
         applied,equilibrium,continuous,area=plate_equilibrium(model,definition,combination)
         from .quad_shear_snapshot import plate_recovery
         recovered_shear=plate_recovery(definition,points,cells,moments,pressures)
-        pressure=q if gx==0. and gy==0. else None
+        pressure=None if is_wall else (q if gx==0. and gy==0. else None)
         d_max = float(np.max(np.abs(displacement_u))) if len(displacement_u) else 0.
         wall_rigidity = float(abs(applied) / d_max) if is_wall and abs(applied) > 0 and d_max > 1e-15 else 0.
         solutions[combination] = dict(displacement=displacement, displacement_u=displacement_u, displacement_v=displacement_v,
@@ -680,9 +703,9 @@ def analyze_plate(definition, progress=None):
                                       moments=moments, shears=shears, recovered_shear=recovered_shear,
                                       membrane=membrane, membrane_stresses=membrane, membrane_inspection=membrane_inspection,
                                       piers=piers, coupling_beams=coupling_beams, wall_rigidity=wall_rigidity,
-                                      applied=applied, pressure=pressure, mean_pressure=applied/area, element_pressures=pressures, pressure_coefficients=np.array((q,gx,gy)),
+                                      applied=applied, pressure=pressure, mean_pressure=0. if is_wall else applied/area, element_pressures=pressures, pressure_coefficients=np.array((q,gx,gy)),
                                       continuous_pressure_resultants=dict(zip(("normal_force_kip","first_moment_local_x_kip_in","first_moment_local_y_kip_in"),continuous.tolist())),
-                                      pressure_representation='Uniform per element, sampled at its geometry centroid; refine varying profiles.',
+                                      pressure_representation='None (in-plane shear wall uses story/point loads; transverse pressure is not applied).' if is_wall else 'Uniform per element, sampled at its geometry centroid; refine varying profiles.',
                                       nodal_bearing_pressure=nodal_bearing_pressure, element_bearing_pressures=element_bearing_pressures,
                                       soil_spring_active=active_springs, active_soil_springs=int(np.sum(active_springs)),
                                       total_soil_springs=int(np.sum(has_springs)),

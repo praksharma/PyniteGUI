@@ -108,7 +108,7 @@ class PlateWorkspace(QDialog):
             widget.valueChanged.connect(self.mark_pending)
         self.subgrade_mode = QComboBox()
         self.subgrade_mode.setObjectName("plate_subgrade_mode")
-        self.subgrade_mode.addItem("Compression only (-normal)", "compression_only")
+        self.subgrade_mode.addItem("Compression only (+normal)", "compression_only")
         self.subgrade_mode.addItem("Bilateral", "bilateral")
         self.subgrade_mode.currentIndexChanged.connect(self.mark_pending)
         form.addRow("Subgrade action", self.subgrade_mode)
@@ -186,9 +186,21 @@ class PlateWorkspace(QDialog):
         root.addWidget(self.status)
         root.addWidget(self.cancel_button)
         self.units_box.currentIndexChanged.connect(self.change_units)
-        self.mode_box.currentIndexChanged.connect(self.mark_pending)
+        self.mode_box.currentIndexChanged.connect(self._on_mode_changed)
         self.plane.currentTextChanged.connect(self.mark_pending)
         self.install(self.definition.to_dict())
+
+    def _sync_mode_widgets(self):
+        is_wall = self.mode_box.currentData() == "shear_wall"
+        self.fields["pressure"].setEnabled(not is_wall)
+        self.fields["subgrade_modulus"].setEnabled(not is_wall)
+        self.subgrade_mode.setEnabled(not is_wall)
+        for box in self.supports.values():
+            box.setEnabled(not is_wall)
+
+    def _on_mode_changed(self, *_):
+        self._sync_mode_widgets()
+        self.mark_pending()
 
     def install(self, data, preserve_results=False):
         previous = self.result
@@ -222,6 +234,7 @@ class PlateWorkspace(QDialog):
         wall_info = f" | Stories: {len(self.definition.wall_stories)}, Wall loads: {len(self.definition.wall_loads)}" if self.definition.analysis_mode == "shear_wall" or self.definition.wall_stories else ""
         self.loading_summary.setText(f"{len(self.definition.load_cases)} pressure case(s), {len(self.definition.load_combinations)} combination(s)\nSelf-weight: {weight} | Linear profiles: {len(self.definition.pressure_profiles)} | Point loads: {len(self.definition.point_loads)}{wall_info}")
         self.pending, self.loading, self.result = False, False, previous if keep else None
+        self._sync_mode_widgets()
         self.export_action.setEnabled(keep)
         self.update_combination_choices()
         self.component.setCurrentIndex(component if keep else 0)
@@ -249,7 +262,7 @@ class PlateWorkspace(QDialog):
         self.draw()
         self.status.setText("Unapplied changes | Results cleared")
 
-    def candidate(self, *, allow_pending_self_weight_plane=False):
+    def candidate(self, *, allow_pending_loading=False, allow_pending_self_weight_plane=False):
         definition = PlateDefinition.from_dict(self.definition.to_dict())
         for key, widget in self.fields.items():
             widget.interpretText()
@@ -267,6 +280,10 @@ class PlateWorkspace(QDialog):
         if definition.analysis_mode == "shear_wall" and self.definition.analysis_mode == "transverse":
             definition.subgrade_modulus = 0.
             definition.self_weight_case = None
+            definition.pressure = 0.
+            definition.additional_pressures = {k: 0. for k in definition.additional_pressures}
+            definition.pressure_profiles = {}
+            definition.edges = dict.fromkeys(EDGES, "Free")
             if not definition.wall_supports:
                 definition.wall_supports = [dict(elevation=0., x_start=0., x_end=definition.width)]
             if not definition.wall_stories:
@@ -275,11 +292,20 @@ class PlateWorkspace(QDialog):
                 definition.wall_loads = [dict(story=definition.wall_stories[0]["name"], case=definition.load_case, kind="shear", magnitude=100.)]
         elif definition.analysis_mode == "transverse" and self.definition.analysis_mode == "shear_wall":
             definition.wall_supports, definition.wall_stories, definition.wall_loads = [], [], []
-        if allow_pending_self_weight_plane and definition.plane != "XZ" and definition.self_weight_case is not None:
+        allow_pending = allow_pending_loading or allow_pending_self_weight_plane
+        if allow_pending:
             saved_weight_case = definition.self_weight_case
-            definition.self_weight_case = None
+            saved_point_loads = definition.point_loads
+            if definition.plane != "XZ" and definition.self_weight_case is not None:
+                definition.self_weight_case = None
+            if definition.point_loads and (
+                definition.plane != self.definition.plane
+                or definition.analysis_mode != self.definition.analysis_mode
+            ):
+                definition.point_loads = []
             definition.validate()
             definition.self_weight_case = saved_weight_case
+            definition.point_loads = saved_point_loads
         else:
             definition.validate()
         return definition
@@ -340,6 +366,12 @@ class PlateWorkspace(QDialog):
         if self.component.currentIndex() == 10 and not has_subgrade:
             self.component.blockSignals(True); self.component.setCurrentIndex(1 if self.result is not None else 0); self.component.blockSignals(False)
         is_wall = self.definition.analysis_mode == "shear_wall"
+        self.component.setItemText(1, "In-plane lateral displacement" if is_wall else "Normal displacement")
+        for idx in (2, 3, 4, 7):
+            self.component.model().item(idx).setEnabled(not is_wall)
+        self.component.setItemData(7, "Not used in in-plane shear wall mode" if is_wall else "Element-average applied transverse pressure", Qt.ItemDataRole.ToolTipRole)
+        if self.component.currentIndex() in (2, 3, 4, 7) and is_wall:
+            self.component.blockSignals(True); self.component.setCurrentIndex(1 if self.result is not None else 0); self.component.blockSignals(False)
         for idx in (11, 12, 13, 14):
             self.component.model().item(idx).setEnabled(is_wall)
             self.component.setItemData(idx, "In-plane shear wall membrane stress / displacement" if is_wall else "Switch Mode to In-plane shear wall (membrane)", Qt.ItemDataRole.ToolTipRole)
@@ -414,13 +446,14 @@ class PlateWorkspace(QDialog):
         width, height = self.definition.width*units.length_factor, self.definition.height*units.length_factor
         edge_points = (((0, 0), (0, height)), ((width, 0), (width, height)),
                        ((0, 0), (width, 0)), ((0, height), (width, height)))
-        for edge, endpoints in zip(EDGES, edge_points):
-            support = self.definition.edges[edge]
-            if support != "Free":
-                xy = np.array(endpoints)
-                ax.plot(xy[:, 0], xy[:, 1], color=palette["support"], linewidth=3,
-                        linestyle="-" if support == "Clamped" else "--")
-        if is_wall:
+        if not is_wall:
+            for edge, endpoints in zip(EDGES, edge_points):
+                support = self.definition.edges[edge]
+                if support != "Free":
+                    xy = np.array(endpoints)
+                    ax.plot(xy[:, 0], xy[:, 1], color=palette["support"], linewidth=3,
+                            linestyle="-" if support == "Clamped" else "--")
+        else:
             for sup in self.definition.wall_supports:
                 y_s = sup["elevation"] * units.length_factor
                 ax.plot([sup["x_start"] * units.length_factor, sup["x_end"] * units.length_factor],
@@ -539,9 +572,14 @@ class PlateWorkspace(QDialog):
     def configure_loading(self):
         if self.thread is not None:
             return
-        if self.plane.currentText() != "XZ" and self.definition.self_weight_case is not None:
+        pending_weight_plane = self.plane.currentText() != "XZ" and self.definition.self_weight_case is not None
+        pending_point_load_switch = bool(self.definition.point_loads) and (
+            self.plane.currentText() != self.definition.plane
+            or self.mode_box.currentData() != self.definition.analysis_mode
+        )
+        if pending_weight_plane or pending_point_load_switch:
             try:
-                draft = self.candidate(allow_pending_self_weight_plane=True)
+                draft = self.candidate(allow_pending_loading=True)
             except ValueError as error:
                 QMessageBox.warning(self, "Invalid Plate", str(error))
                 return
@@ -659,36 +697,55 @@ class PlateWorkspace(QDialog):
         if not path:
             return
         units = self.definition.units
+        is_wall = self.definition.analysis_mode == "shear_wall"
         try:
             with open(path, "w", newline="") as stream:
                 writer = csv.writer(stream)
-                writer.writerow(["Node", f"Local x ({units.length})", f"Local y ({units.length})",
-                                 f"Normal displacement ({units.length})", f"Normal reaction ({units.force})",
-                                 "Combination", "Case factors", "Snapshot", "Analyzed UTC", "Model signature",
-                                 "Global normal", "Self-weight case", "Pressure profiles (canonical kip/in2)", "Pressure representation",
-                                 "Combined pressure at zero (kip/in2)", "dq/dlocal x (kip/in3)", "dq/dlocal y (kip/in3)",
-                                 f"Tributary area ({units.length}2)", f"Soil bearing pressure ({units.pressure})", "Soil spring active",
-                                 f"Lateral displacement u ({units.length})", f"Vertical displacement v ({units.length})",
-                                 f"Horizontal reaction Rx ({units.force})", f"Vertical reaction Ry ({units.force})"])
                 disp_u = self.result.get("displacement_u", np.zeros_like(self.result["displacement"]))
                 disp_v = self.result.get("displacement_v", np.zeros_like(self.result["displacement"]))
                 rxn_u = self.result.get("reactions_u", np.zeros_like(self.result["reactions"]))
                 rxn_v = self.result.get("reactions_v", np.zeros_like(self.result["reactions"]))
-                for name, point, displacement, reaction, trib, bearing, active, u_val, v_val, ru_val, rv_val in zip(
-                        self.result["names"], self.result["points"],
-                        self.result["displacement"], self.result["reactions"],
-                        self.result["tributary_areas"], self.result["nodal_bearing_pressure"],
-                        self.result["soil_spring_active"], disp_u, disp_v, rxn_u, rxn_v):
-                    writer.writerow([name, *(point*units.length_factor), displacement*units.length_factor,
-                                     reaction*units.force_factor, self.result["combination"],
-                                     "; ".join(f"{case}: {factor:g}" for case, factor in self.result["factors"].items()),
-                                     self.result["snapshot_id"], self.result["analyzed_at"], self.result["model_signature"],
-                                     ", ".join(f"{v:g}" for v in self.definition.normal), self.definition.self_weight_case or "Off",
-                                     json.dumps(self.definition.pressure_profiles,sort_keys=True),self.result["pressure_representation"],
-                                     *self.result["pressure_coefficients"],
-                                     trib*units.length_factor**2, bearing*units.factor("pressure"), bool(active),
-                                     u_val*units.length_factor, v_val*units.length_factor,
-                                     ru_val*units.force_factor, rv_val*units.force_factor])
+                factors_str = "; ".join(f"{case}: {factor:g}" for case, factor in self.result["factors"].items())
+                normal_str = ", ".join(f"{v:g}" for v in self.definition.normal)
+                if is_wall:
+                    writer.writerow(["Node", f"Local x ({units.length})", f"Local y ({units.length})",
+                                     f"Lateral displacement u ({units.length})", f"Vertical displacement v ({units.length})",
+                                     f"Horizontal reaction Rx ({units.force})", f"Vertical reaction Ry ({units.force})",
+                                     "Combination", "Case factors", "Snapshot", "Analyzed UTC", "Model signature",
+                                     "Global normal", f"Tributary area ({units.length}2)"])
+                    for name, point, trib, u_val, v_val, ru_val, rv_val in zip(
+                            self.result["names"], self.result["points"],
+                            self.result["tributary_areas"], disp_u, disp_v, rxn_u, rxn_v):
+                        writer.writerow([name, *(point*units.length_factor),
+                                         u_val*units.length_factor, v_val*units.length_factor,
+                                         ru_val*units.force_factor, rv_val*units.force_factor,
+                                         self.result["combination"], factors_str,
+                                         self.result["snapshot_id"], self.result["analyzed_at"],
+                                         self.result["model_signature"], normal_str,
+                                         trib*units.length_factor**2])
+                else:
+                    writer.writerow(["Node", f"Local x ({units.length})", f"Local y ({units.length})",
+                                     f"Normal displacement ({units.length})", f"Normal reaction ({units.force})",
+                                     "Combination", "Case factors", "Snapshot", "Analyzed UTC", "Model signature",
+                                     "Global normal", "Self-weight case", "Pressure profiles (canonical kip/in2)", "Pressure representation",
+                                     "Combined pressure at zero (kip/in2)", "dq/dlocal x (kip/in3)", "dq/dlocal y (kip/in3)",
+                                     f"Tributary area ({units.length}2)", f"Soil bearing pressure ({units.pressure})", "Soil spring active",
+                                     f"Lateral displacement u ({units.length})", f"Vertical displacement v ({units.length})",
+                                     f"Horizontal reaction Rx ({units.force})", f"Vertical reaction Ry ({units.force})"])
+                    for name, point, displacement, reaction, trib, bearing, active, u_val, v_val, ru_val, rv_val in zip(
+                            self.result["names"], self.result["points"],
+                            self.result["displacement"], self.result["reactions"],
+                            self.result["tributary_areas"], self.result["nodal_bearing_pressure"],
+                            self.result["soil_spring_active"], disp_u, disp_v, rxn_u, rxn_v):
+                        writer.writerow([name, *(point*units.length_factor), displacement*units.length_factor,
+                                         reaction*units.force_factor, self.result["combination"], factors_str,
+                                         self.result["snapshot_id"], self.result["analyzed_at"], self.result["model_signature"],
+                                         normal_str, self.definition.self_weight_case or "Off",
+                                         json.dumps(self.definition.pressure_profiles,sort_keys=True),self.result["pressure_representation"],
+                                         *self.result["pressure_coefficients"],
+                                         trib*units.length_factor**2, bearing*units.factor("pressure"), bool(active),
+                                         u_val*units.length_factor, v_val*units.length_factor,
+                                         ru_val*units.force_factor, rv_val*units.force_factor])
         except OSError as error:
             QMessageBox.warning(self, "Export Plate", str(error))
 
