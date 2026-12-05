@@ -29,7 +29,7 @@ SHELL_NOTES = {
     ),
     "shell_annular_plate": (
         "Flat circular annular plate (outer radius a = 60 in, inner radius b = 20 in, t = 1.0 in, E = 3,600 ksi, nu = 0.3, mesh 5 in) with Clamped outer rim and Free inner rim under 0.001 ksi uniform normal pressure.",
-        "200 Quads; Roark/Timoshenko closed-form inner-rim deflection w(b) = 0.466455 in (FE 0.469536 in, +0.66%), total vertical reaction -9.9476 kip (continuous 10.0531 kip) and six-component equilibrium passed.",
+        "200 Quads; Roark/Timoshenko closed-form inner-rim deflection w(b) = 0.466455 in (FE 0.469536 in, +0.66%), total vertical reaction +9.9476 kip (continuous +10.0531 kip) and six-component equilibrium passed.",
     ),
 }
 

@@ -59,7 +59,7 @@ def inspect_shell(result, element, xi=0.0, eta=0.0):
     radial_displacement = float(weights @ np.asarray(result["radial_displacement"][cell], dtype=float))
     applied_pressure = float(result["element_pressures"][index])
     target_pressure = float(
-        shell_target_pressure(definition, result["factors"], global_position, result["axial_bounds"])
+        shell_target_pressure(definition, result["factors"], global_position, result["axial_bounds"], normal=axes[2])
     )
     if (moments.shape != (3,) or membrane.shape != (3,) or axes.shape != (3, 3)
             or not np.isfinite(moments).all() or not np.isfinite(membrane).all()

@@ -234,13 +234,17 @@ def _case_pressure_at_axial(spec, axial_s, axial_bounds):
     return float(spec["start_pressure"]) + (float(spec["end_pressure"]) - float(spec["start_pressure"])) * ratio
 
 
-def shell_target_pressure(definition_or_dict, factors, global_position, axial_bounds=None):
-    """Evaluate total combined pressure at a global 3D point from the recipe definition."""
+def shell_target_pressure(definition_or_dict, factors, global_position, axial_bounds=None, normal=None):
+    """Evaluate total combined pressure (including normal self-weight if normal is given) at a 3D point."""
     if isinstance(definition_or_dict, dict):
         axis_idx = "XYZ".index(definition_or_dict["axis"])
         origin = definition_or_dict["origin"]
         axial_s = float(global_position[axis_idx]) - float(origin[axis_idx])
         p_cases = definition_or_dict["pressure_cases"]
+        sw_case = definition_or_dict["self_weight_case"]
+        sw_factor = float(definition_or_dict["self_weight_factor"])
+        rho = float(definition_or_dict["material"]["rho"])
+        thickness = float(definition_or_dict["thickness"])
         if axial_bounds is None:
             p = definition_or_dict["parameters"]
             shape = definition_or_dict["shape"]
@@ -256,11 +260,20 @@ def shell_target_pressure(definition_or_dict, factors, global_position, axial_bo
         axis_idx = "XYZ".index(definition_or_dict.axis)
         axial_s = float(global_position[axis_idx]) - float(definition_or_dict.origin[axis_idx])
         p_cases = definition_or_dict.pressure_cases
+        sw_case = definition_or_dict.self_weight_case
+        sw_factor = float(definition_or_dict.self_weight_factor)
+        rho = float(definition_or_dict.material.rho)
+        thickness = float(definition_or_dict.thickness)
         axial_bounds = axial_bounds if axial_bounds is not None else shell_axial_bounds(definition_or_dict)
     total = 0.0
     for case, factor in factors.items():
         if factor:
             total += float(factor) * _case_pressure_at_axial(p_cases[case], axial_s, axial_bounds)
+    if normal is not None and sw_case is not None:
+        sw_combo = float(factors.get(sw_case, 0.0))
+        if sw_combo:
+            gravity_y = -rho * thickness * sw_factor * sw_combo
+            total += gravity_y * float(np.asarray(normal, dtype=float)[1])
     return total
 
 
@@ -427,6 +440,8 @@ class ShellDefinition:
         for dict_key in ("material", "parameters", "supports", "pressure_cases", "combinations"):
             if not isinstance(values[dict_key], dict):
                 raise ValueError(f"Invalid curved shell {dict_key} object.")
+        if set(values["material"]) != {"name", "E", "nu", "rho", "preset"}:
+            raise ValueError("Curved shell material fields do not match the version 1 schema.")
         if any(not isinstance(v, dict) for v in values["combinations"].values()):
             raise ValueError("Invalid curved shell combination entry.")
         for spec in values["pressure_cases"].values():
@@ -464,38 +479,30 @@ def transfer_curved_mesh(mesh_definition, shell_definition=None):
         rho=mesh_definition.material.rho,
         preset=mesh_definition.material.preset,
     )
+    candidate = (
+        ShellDefinition.from_dict(shell_definition.to_dict())
+        if shell_definition is not None
+        else ShellDefinition(supports=default_supports(mesh_definition.generator))
+    )
+    candidate.shape = mesh_definition.generator
+    candidate.parameters = dict(mesh_definition.parameters)
+    candidate.mesh_size = mesh_definition.mesh_size
+    candidate.thickness = mesh_definition.thickness
+    candidate.material = mat
+    candidate.kx_mod = mesh_definition.kx_mod
+    candidate.ky_mod = mesh_definition.ky_mod
+    candidate.origin = list(mesh_definition.origin)
+    candidate.axis = mesh_definition.axis
+    candidate.mesh_name = mesh_definition.name
+    candidate.unit_system = mesh_definition.unit_system
+    if set(candidate.supports) != set(SHAPE_RINGS[candidate.shape]):
+        candidate.supports = default_supports(candidate.shape)
+    candidate.validate()
     if shell_definition is None:
-        target = ShellDefinition(
-            shape=mesh_definition.generator,
-            parameters=dict(mesh_definition.parameters),
-            mesh_size=mesh_definition.mesh_size,
-            thickness=mesh_definition.thickness,
-            material=mat,
-            kx_mod=mesh_definition.kx_mod,
-            ky_mod=mesh_definition.ky_mod,
-            origin=list(mesh_definition.origin),
-            axis=mesh_definition.axis,
-            mesh_name=mesh_definition.name,
-            unit_system=mesh_definition.unit_system,
-            supports=default_supports(mesh_definition.generator),
-        )
-    else:
-        target = shell_definition
-        target.shape = mesh_definition.generator
-        target.parameters = dict(mesh_definition.parameters)
-        target.mesh_size = mesh_definition.mesh_size
-        target.thickness = mesh_definition.thickness
-        target.material = mat
-        target.kx_mod = mesh_definition.kx_mod
-        target.ky_mod = mesh_definition.ky_mod
-        target.origin = list(mesh_definition.origin)
-        target.axis = mesh_definition.axis
-        target.mesh_name = mesh_definition.name
-        target.unit_system = mesh_definition.unit_system
-        if set(target.supports) != set(SHAPE_RINGS[target.shape]):
-            target.supports = default_supports(target.shape)
-    target.validate()
-    return target
+        return candidate
+    for item in fields(ShellDefinition):
+        setattr(shell_definition, item.name, getattr(candidate, item.name))
+    return shell_definition
 
 
 def _merge_duplicate_nodes_fast(model, tolerance):

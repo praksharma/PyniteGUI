@@ -196,6 +196,14 @@ class ShellModelTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 ShellDefinition(material=bad_mat).validate()
 
+        for bad_mat_dict in (
+            {**data["material"], "fy": None},
+            {**data["material"], "shear_modulus": None},
+            {k: v for k, v in data["material"].items() if k != "preset"},
+        ):
+            with self.assertRaises(ValueError):
+                ShellDefinition.from_dict({**data, "material": bad_mat_dict})
+
         # Non-vertical self-weight MUST be rejected
         for axis in ("X", "Z"):
             with self.assertRaisesRegex(ValueError, "axis 'Y'"):
@@ -271,6 +279,20 @@ class ShellModelTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, r"equilibrium failed for Shell: MZ residual"):
             shell_equilibrium(m_wind, d_wind, "Shell", element_pressures=wind_pressures)
 
+        # Tampered reaction fail-closed check
+        d_ok = ShellDefinition(
+            shape="cylinder_ring",
+            parameters={"radius": 40.0, "height": 20.0, "num_elements": 12},
+            supports={"Bottom": "Pinned", "Top": "Free"},
+        )
+        m_ok = build_shell(d_ok)
+        _solve_shell(m_ok, d_ok, lambda _: None)
+        shell_equilibrium(m_ok, d_ok, "Shell")
+        first_node = next(iter(m_ok.nodes.values()))
+        first_node.RxnFY["Shell"] += 1e-4
+        with self.assertRaisesRegex(ValueError, r"equilibrium failed for Shell: FY residual"):
+            shell_equilibrium(m_ok, d_ok, "Shell")
+
     def test_probes_profiles_csv_formula_escaping_transfer_and_child_process(self):
         d = ShellDefinition(
             shape="bin_hopper",
@@ -332,6 +354,33 @@ class ShellModelTests(unittest.TestCase):
                 self.assertEqual((transferred.kx_mod, transferred.ky_mod), (0.5, 0.8))
         with self.assertRaises(ValueError):
             transfer_curved_mesh(MeshDefinition(generator="cylinder", parameters=dict(GENERATORS["cylinder"][1]), element_type="Rect"))
+
+        # Failed transfer_curved_mesh must not mutate an existing ShellDefinition
+        existing = ShellDefinition(axis="Y", self_weight_case="Hydrostatic")
+        before_existing = existing.to_dict()
+        bad_mesh = MeshDefinition(generator="cylinder", parameters=dict(GENERATORS["cylinder"][1]), axis="X")
+        with self.assertRaisesRegex(ValueError, "axis 'Y'"):
+            transfer_curved_mesh(bad_mesh, existing)
+        self.assertEqual(existing.to_dict(), before_existing)
+
+        # Self-weight target_pressure includes normal gravity component matching applied_pressure
+        sw_ann = analyze_shell(
+            ShellDefinition(
+                shape="annulus",
+                parameters={"outer_radius": 60.0, "inner_radius": 20.0},
+                mesh_size=15.0,
+                thickness=1.0,
+                material=Material("Concrete", E=3600.0, nu=0.2, rho=150.0 / 1000.0 / 12.0**3),
+                axis="Y",
+                supports={"Outer rim": "Clamped", "Inner rim": "Free"},
+                load_case="DL",
+                pressure_cases={"DL": {"kind": "uniform", "pressure": 0.0}},
+                self_weight_case="DL",
+            )
+        )
+        sw_probe = inspect_shell(sw_ann, sw_ann["element_names"][0], xi=0.0, eta=0.0)
+        self.assertGreater(sw_probe["applied_pressure"], 0.0)
+        self.assertAlmostEqual(sw_probe["target_pressure"], sw_probe["applied_pressure"], places=12)
 
         # Worker child pipe protocol
         rx, tx = Pipe(duplex=False)
