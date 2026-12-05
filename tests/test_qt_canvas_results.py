@@ -167,3 +167,28 @@ class CanvasResultsTests(unittest.TestCase):
         self.app.processEvents()
         self.assertFalse(self.w.grab().isNull())
         self.assertLessEqual(self.c.minimumSizeHint().width(), 820)
+
+    def test_round_off_components_do_not_fill_offsets_or_saturate_colours(self):
+        import math
+        from pynitegui.qt.model import Load, Member, Node, Project
+        p = Project()
+        p.nodes["N1"] = Node("N1", 0, 0, "fixed")
+        p.nodes["N2"] = Node("N2", 100, 70)
+        p.members["M1"] = Member("M1", "N1", "N2")
+        # Purely axial tip load: shear is solver round-off only.
+        p.loads["L1"] = Load("L1", "N2", "Angle", -10, angle=math.degrees(math.atan2(70, 100)))
+        self.load(p)
+        noise = max(abs(v).max() for _, v in member_samples(self.w.project, self.w.result, "shear").values())
+        self.assertGreater(noise, 0.)
+        self.assertLess(noise, 1e-9)
+        self.select_mode("shear")
+        path = next(i for i in self.w.view.scene().items() if i.data(0) == ("canvas_result", "shear")).path()
+        points = np.array([(path.elementAt(k).x, path.elementAt(k).y) for k in range(path.elementCount())])
+        self.assertLess(np.abs(points[:, 0] - points[:, 1] / -.7).max(), 1e-6)  # stays on the member chord
+        self.c.style.setCurrentIndex(1)
+        self.assertEqual(self.c.colour_bound(), 0.)
+        overlays = [i for i in self.w.view.scene().items() if i.data(0) == ("canvas_result", "shear")]
+        self.assertEqual({i.pen().style() for i in overlays}, {Qt.PenStyle.DotLine})
+        self.assertEqual({i.pen().color().name() for i in overlays}, {signed_palette()[1]})
+        self.select_mode("axial")
+        self.assertGreater(self.c.colour_bound(), 9.)

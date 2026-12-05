@@ -118,3 +118,22 @@ class ComparisonTests(unittest.TestCase):
             np.testing.assert_allclose(w.figure.axes[0].lines[0].get_ydata(), samples[:, 3])
         finally:
             w.close()
+
+    def test_maximum_display_distance_clamps_to_irrational_member_length(self):
+        import math
+        for unit_system, end, length in (("imperial", (100., 100.), math.hypot(100., 100.)),
+                                         ("imperial_ft", (125., 0.), 125.)):
+            p = example_project("simple_beam")
+            p.unit_system = unit_system
+            p.nodes["N2"].x, p.nodes["N2"].y = end
+            p.loads.clear()
+            p.set_combination("Reverse double", {"Case 1": -2})
+            with contextlib.redirect_stdout(io.StringIO()):
+                r = analyze(p)
+            w = ComparisonWidget(None, p, r, "Untitled")
+            try:
+                w.distance.setValue(w.distance.maximum())
+                self.assertAlmostEqual(w.inspection_x, length, places=10)
+                self.assertLessEqual(w.inspection_x, length)
+            finally:
+                w.close()

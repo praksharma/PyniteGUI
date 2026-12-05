@@ -497,6 +497,11 @@ class StructureView(QGraphicsView):
             straight = self.window.deformation_shape.currentData() == "straight"
             paths = deformation_paths(project, self.window.result, straight)
             paths = [path for name, path in zip(project.members, paths) if self.window.entity_visible("members", name)]
+            for spring in project.joint_springs.values():
+                if all(self.window.entity_visible("nodes", n) for n in (spring.start, spring.end)):
+                    a, b = project.nodes[spring.start], project.nodes[spring.end]
+                    paths.append([(a.x, a.y, *self.window.result.displacements[spring.start][:2]),
+                                  (b.x, b.y, *self.window.result.displacements[spring.end][:2])])
             peak = max((math.hypot(ux, uy) for path in paths for _, _, ux, uy in path), default=0)
             mode = self.window.deformation_mode.currentData()
             scale = self.window.deformation_scale.value()
@@ -675,6 +680,7 @@ class MainWindow(QMainWindow):
                 action.setIcon(self.standard_icon(QStyle.StandardPixmap(standard)))
         from .toolbar_icons import tool_icon
         self.properties_button.setIcon(tool_icon("properties"))
+        self.planar_view.setBackgroundBrush(QColor(colors()["canvas"]))
         self.view.setBackgroundBrush(QColor(colors()["canvas"]))
         self.view.redraw()
         self.view.viewport().update()
@@ -1385,7 +1391,7 @@ class MainWindow(QMainWindow):
             fields["magnitude"] = unit_number(entity.magnitude, self.project.units, quantity)
             fields["magnitude"].setObjectName("load_magnitude")
             fields["magnitude"].setToolTip("Signed load value; a negative angled force reverses the specified angle")
-            fields["position"] = number(entity.position, 0, 1)
+            fields["position"] = number(entity.position, 0, 1, 6 if entity.kind == "distributed" else 4)
             fields["case"] = QComboBox()
             fields["case"].setObjectName("load_case")
             fields["case"].addItems(self.project.load_cases)
@@ -1777,7 +1783,7 @@ class MainWindow(QMainWindow):
         if dialog.exec():
             def mutate(project):
                 definition = dialog.definition.clone()
-                for kind in ("nodes", "members", "loads"):
+                for kind in ("nodes", "members", "loads", "groups"):
                     setattr(project, kind, getattr(definition, kind))
             self.edit("Edit model tables", mutate)
 
@@ -1993,10 +1999,13 @@ class MainWindow(QMainWindow):
             if dialog.definition.name in self.project.surfaces:
                 self.select(("surfaces", dialog.definition.name))
                 self.view.fit()
+        dialog.deleteLater()
 
     def show_plate_workspace(self):
         from .plate_workspace import PlateWorkspace
-        PlateWorkspace(self, self.project.unit_system).exec()
+        dialog = PlateWorkspace(self, self.project.unit_system)
+        dialog.exec()
+        dialog.deleteLater()
 
     def show_pushover_workspace(self):
         if not self.mcp_mode:
@@ -2165,6 +2174,9 @@ class MainWindow(QMainWindow):
             dialog.update_snapshot_status()
 
     def update_support_reaction_label(self):
+        if getattr(self.project, "dimension", "2D") == "3D":
+            from .spatial_editor import update_inspector_results
+            update_inspector_results(self)
         label = self.inspector.findChild(QLabel, "inclined_normal_reaction")
         if label is None:
             return

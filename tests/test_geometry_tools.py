@@ -139,6 +139,17 @@ class GeometryPlanTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             plan_generator(Project(), "frame", [1.]*40, [1.]*40)
 
+    def test_in_place_transform_rejects_near_coincident_nodes_and_sub_tolerance_members(self):
+        p = Project()
+        p.add_member((0., 0.), (100., 0.))
+        p.add_member((200., 0.), (300., 0.))
+        with self.assertRaisesRegex(ValueError, "collision"):
+            plan_transform(p, [("nodes", "N3")], "move", offset=(-100. + 5e-9, 0., 0.), copy=False)
+        q = Project()
+        q.add_member((0., 0.), (100., 0.))
+        with self.assertRaisesRegex(ValueError, "distinct"):
+            plan_transform(q, [("nodes", "N2")], "move", offset=(-100. + 5e-9, 0., 0.), copy=False)
+
 
 class GeometryEngineeringTests(unittest.TestCase):
     def test_generated_two_span_beam_matches_continuous_beam_reactions(self):
@@ -260,3 +271,33 @@ class GeometryPanelTests(unittest.TestCase):
         self.assertEqual(len(payload["geometryPreview"]["lines"]), 3)
         panel.cancel()
         self.assertFalse(viewport_payload(w)["geometryPreview"]["lines"])
+
+    def test_planar_joint_spring_preview_exception_cleanup_and_choice_refresh(self):
+        from pynitegui.qt.examples import example_project
+        from pynitegui.qt.model import Material, Section
+        w = self.w
+        w.load_project(example_project("joint_spring_series"))
+        w.select_many([("nodes", "B")])
+        open_geometry_tool(w, 0)
+        panel = w.geometry_panel
+        panel.controls["operation"].setCurrentIndex(0)
+        panel.controls["offset_X"].setValue(12.)
+        panel.preview()
+        self.assertTrue(panel.apply_button.isEnabled(), panel.summary.text())
+        self.assertTrue(preview_geometry(w.project, w.geometry_preview)["lines"])
+        with patch.object(w.view, "redraw", side_effect=RuntimeError("boom")):
+            with self.assertRaises(RuntimeError):
+                panel.preview()
+        self.assertIsNone(w.geometry_preview)
+
+        w.edit("Add material and section", lambda p: (
+            p.set_material(Material("CustomMat", E=25000.)),
+            p.set_section(Section("CustomSec", A=12., Iz=90.)),
+            p.node_at(360., 0.),
+        ))
+        materials = [panel.controls["material"].itemData(i) for i in range(panel.controls["material"].count())]
+        sections = [panel.controls["beam_section"].itemData(i) for i in range(panel.controls["beam_section"].count())]
+        targets = [panel.controls["target"].itemData(i) for i in range(panel.controls["target"].count())]
+        self.assertIn("CustomMat", materials)
+        self.assertIn("CustomSec", sections)
+        self.assertIn("N1", targets)

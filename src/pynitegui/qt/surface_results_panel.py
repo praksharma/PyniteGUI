@@ -259,16 +259,20 @@ class SurfaceResultsPanel(QWidget):
             self.draw()
 
     def write_csv(self, path):
+        from .reports import csv_text
         name = self.surface.currentText()
         headers, rows = surface_table(self.project, self.result, name)
         with open(path, "w", newline="", encoding="utf-8") as stream:
             writer = csv.writer(stream)
-            writer.writerow(["# Snapshot", self.result.snapshot_id, "Combination", self.result.combination,
-                             "Surface", name, "Analyzed UTC", self.result.analyzed_at])
-            writer.writerow(["# Model signature", self.result.model_signature])
+            def write(row):
+                # Combination/surface names may start with spreadsheet formula prefixes.
+                writer.writerow([csv_text(value) for value in row])
+            write(["# Snapshot", self.result.snapshot_id, "Combination", self.result.combination,
+                   "Surface", name, "Analyzed UTC", self.result.analyzed_at])
+            write(["# Model signature", self.result.model_signature])
             from .quad_shear_snapshot import summary
-            writer.writerow(["# Recovered shear",str(summary(surface_recovery(self.result,name)))])
-            writer.writerow(["# Raw moments/stresses: unsmoothed element centres (xi=eta=0); membrane tension positive; no combined face stresses or design checks"])
-            writer.writerow([*headers, *(f"local {axis} global {component}" for axis in "xyz" for component in "XYZ")])
+            write(["# Recovered shear",str(summary(surface_recovery(self.result,name)))])
+            write(["# Raw moments/stresses: unsmoothed element centres (xi=eta=0); membrane tension positive; no combined face stresses or design checks"])
+            write([*headers, *(f"local {axis} global {component}" for axis in "xyz" for component in "XYZ")])
             for row, canonical in zip(rows, centre_results(self.result, name)):
-                writer.writerow([*row, *np.array(canonical["axes"]).ravel().tolist()])
+                write([*row, *np.array(canonical["axes"]).ravel().tolist()])

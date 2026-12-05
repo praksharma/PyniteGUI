@@ -11,7 +11,7 @@ from PySide6.QtWidgets import QApplication, QDialog, QFormLayout, QMainWindow, Q
 from pynitegui.qt.app import MainWindow
 from pynitegui.qt.spatial_view import Bridge
 from pynitegui.qt.window_controls import (
-    WindowControlsController, attach_window_controls, needs_window_controls, resize_edges,
+    WindowControlsController, attach_window_controls, menu_bar_for, needs_window_controls, resize_edges,
 )
 
 
@@ -37,7 +37,10 @@ class WindowControlsTests(unittest.TestCase):
 
     def test_title_and_menu_survive_attachment_and_title_updates(self):
         self.assertIs(attach_window_controls(self.window), self.controls)
-        self.assertEqual(self.menu.actions()[0].text(), "File")
+        self.assertIs(self.window.menuBar(), self.menu)
+        self.assertIs(menu_bar_for(self.window), self.menu)
+        self.assertEqual([a.text() for a in self.window.menuBar().actions()], ["File"])
+        self.assertFalse(self.controls.isHidden())
         self.window.setWindowTitle("* Model | Brecon")
         self.assertEqual(self.controls.title.full_title, "* Model | Brecon")
         self.assertIn("Model", self.controls.title.text())
@@ -60,6 +63,7 @@ class WindowControlsTests(unittest.TestCase):
     def test_title_bar_requests_compositor_move(self):
         with patch.object(QWindow, "startSystemMove", return_value=True) as move:
             QTest.mousePress(self.controls, Qt.MouseButton.LeftButton, pos=QPoint(40, 18))
+            QTest.mouseRelease(self.controls, Qt.MouseButton.LeftButton, pos=QPoint(40, 18))
         move.assert_called_once()
 
     def test_title_double_click_maximizes(self):

@@ -156,6 +156,24 @@ class DeformationTests(unittest.TestCase):
         self.window.deformation_mode.setCurrentText("Custom")
         self.assertEqual(self.window.deformation_scale.value(), 37.5)
 
+    def test_joint_spring_only_deformed_overlay_and_peak_in_planar_and_spatial_models(self):
+        from pynitegui.qt.examples import example_project
+        from pynitegui.qt.spatial_view import viewport_payload
+        self.window.load_project(example_project("joint_spring_series"))
+        self.solve()
+        self.window.deformed_action.setChecked(True)
+        self.window.view.redraw()
+        self.assertEqual(len(self.lines()), len(self.window.project.joint_springs))
+        self.assertNotIn("Max 0 ", self.window.deformation_peak.text())
+
+        self.window.load_project(example_project("3d_joint_spring_network"))
+        self.solve()
+        self.window.deformed_action.setChecked(True)
+        payload = viewport_payload(self.window)
+        self.assertGreater(payload["factor"], 0)
+        self.assertNotIn("Max 0 ", self.window.deformation_peak.text())
+        self.assertTrue(all(len(s["displacements"]) == 2 and len(s["endpoints"]) == 2 for s in payload["jointSprings"]))
+
 
 if __name__ == "__main__":
     unittest.main()

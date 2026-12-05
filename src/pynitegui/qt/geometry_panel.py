@@ -187,9 +187,50 @@ class GeometryPanel(QWidget):
             self.window.geometry_preview = None
             self.window.view.redraw()
 
+    def refresh_choices(self, *, reset_merge=False):
+        p = self.window.project
+        for key, entries, default in (("material", p.materials, p.default_material),
+                                      ("beam_section", p.sections, p.default_section),
+                                      ("column_section", p.sections, p.default_section)):
+            control = self.controls.get(key)
+            if control is None:
+                continue
+            current = control.currentData()
+            control.blockSignals(True)
+            control.clear()
+            for name in entries:
+                control.addItem(name, name)
+            chosen = current if current in entries else default
+            control.setCurrentIndex(max(0, control.findData(chosen)))
+            control.blockSignals(False)
+        chosen = [n for k, n in self.window.selections if k == "nodes" and n in p.nodes]
+        names = list(dict.fromkeys(chosen + list(p.nodes)))
+        for index, key in enumerate(("target", "source")):
+            control = self.controls.get(key)
+            if control is None:
+                continue
+            current = control.currentData()
+            control.blockSignals(True)
+            control.clear()
+            for name in names:
+                control.addItem(name, name)
+            if not reset_merge and current in p.nodes:
+                control.setCurrentIndex(max(0, control.findData(current)))
+            elif len(names) > index:
+                control.setCurrentIndex(index)
+            control.blockSignals(False)
+        if not reset_merge and len(names) > 1 and self.controls["target"].currentData() == self.controls["source"].currentData():
+            target = self.controls["target"].currentData()
+            other = next((n for n in names if n != target), names[0])
+            self.controls["source"].blockSignals(True)
+            self.controls["source"].setCurrentIndex(max(0, self.controls["source"].findData(other)))
+            self.controls["source"].blockSignals(False)
+
     def model_changed(self):
         self.clear_preview()
         stale = self.current_context() != self.context
+        if not stale:
+            self.refresh_choices()
         self.preview_button.setEnabled(not stale)
         self.summary.setText("Project changed. Reopen the modelling tool for this project/units." if stale else "Model changed. Create a new preview before Apply.")
 
@@ -229,7 +270,11 @@ class GeometryPanel(QWidget):
         self.baseline = p.to_dict()
         self.window.set_mode("select")
         self.window.geometry_preview = self.plan
-        self.window.view.redraw()
+        try:
+            self.window.view.redraw()
+        except Exception:
+            self.window.geometry_preview = None
+            raise
         self.summary.setText(self.plan.summary+"\nDashed geometry is a preview. Use Fit to include it; Apply commits the candidate.")
         self.apply_button.setEnabled(True)
 
@@ -269,16 +314,7 @@ def open_geometry_tool(window, index=0):
         window.geometry_panel = GeometryPanel(window)
         window.geometry_dock.setWidget(window.geometry_panel)
         old.deleteLater()
-    if index == 2:
-        chosen = [n for k, n in window.selections if k == "nodes" and n in window.project.nodes]
-        names = list(dict.fromkeys(chosen+list(window.project.nodes)))
-        for key in ("target", "source"):
-            control = window.geometry_panel.controls[key]
-            control.clear()
-            for name in names:
-                control.addItem(name, name)
-        if len(names) > 1:
-            window.geometry_panel.controls["source"].setCurrentIndex(1)
+    window.geometry_panel.refresh_choices(reset_merge=index == 2)
     window.geometry_panel.tool.setCurrentIndex(index)
     window.geometry_dock.show()
     window.geometry_dock.raise_()

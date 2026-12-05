@@ -182,3 +182,21 @@ class InclinedSupportTests(unittest.TestCase):
         with patch('pynitegui.qt.inclined_supports.eigsh', side_effect=ArpackNoConvergence('test', None, None)):
             with self.assertRaisesRegex(ValueError, 'did not converge'):
                 solve(p)
+
+    def test_slender_612_coordinate_beam_settlement_uses_shift_invert(self):
+        from scipy.sparse.linalg import eigsh
+        p = beam(fractions=tuple(np.linspace(0., 1., 205)), nodal=(0., -1., 0.), distributed=(0., 0.))
+        names = list(p.nodes)
+        p.nodes[names[0]].support = 'pin'
+        p.nodes[names[-1]].support = 'roller'
+        p.nodes[names[-1]].settlement_y = -.1
+        # Settlement-only combinations on fine meshes have a separate dense-path
+        # global-equilibrium tolerance limitation; this test targets the
+        # >600-coordinate spectral check.
+        p.combinations = {'Service': {'Case 1': 1.}}
+        with patch('pynitegui.qt.inclined_supports.eigsh', wraps=eigsh) as spectral:
+            result = solve(p)
+        self.assertTrue(spectral.called)
+        self.assertTrue(all(call.kwargs.get('which') == 'LM' for call in spectral.call_args_list))
+        self.assertAlmostEqual(result.displacements[names[-1]][1], -.1, places=10)
+        self.assertTrue(check_equilibrium(p, result).passed)

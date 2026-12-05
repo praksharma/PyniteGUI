@@ -119,6 +119,23 @@ class MeshWorkspaceTests(unittest.TestCase):
             self.window.analyze_rectangle()
         run_plate.assert_called_once()
 
+    def test_circumferential_division_spinbox_allows_max_mesh_elements(self):
+        from pynitegui.qt.mesh_model import MAX_MESH_ELEMENTS
+        definition = MeshDefinition(
+            generator="annulus_ring",
+            parameters={"outer_radius": 60.5, "inner_radius": 60., "num_quads": 1200},
+        )
+        dialog = MeshWorkspace(definition=definition)
+        try:
+            spin = dialog.parameter_fields["num_quads"]
+            self.assertEqual(spin.maximum(), MAX_MESH_ELEMENTS)
+            self.assertEqual(spin.value(), 1200)
+        finally:
+            dialog.pending = False
+            dialog.saved = dialog.definition.to_dict()
+            dialog.reject()
+            dialog.deleteLater()
+
 
 if __name__ == "__main__":
     unittest.main()

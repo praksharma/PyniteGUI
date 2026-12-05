@@ -87,7 +87,7 @@ You can freely mix bending `frame` members (columns and girders) and axial-only 
 - At any joint where at least one un-hinged `frame` member arrives, rotational stiffness is active,
   so the joint has a well-defined nodal rotation and can carry applied nodal moments, while incident
   `truss` bars connect only to the joint's translational DOFs.
-- **Note on Member Subdivision:** **Tools > Subdivide Members…** intentionally rejects `truss` members
+- **Note on Member Subdivision:** **Edit > Subdivide Selected Members…** intentionally rejects `truss` members
   because inserting an unbraced intermediate node inside an axial-only bar creates a collinear
   mechanism. Only subdivide bending `frame` members, or add explicit triangulated bracing at intermediate
   truss joints.

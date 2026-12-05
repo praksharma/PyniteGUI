@@ -148,6 +148,29 @@ class IterativeEngineeringTests(unittest.TestCase):
                 np.testing.assert_allclose(np.array(list(a.displacements.values()),dtype=float),np.array(list(b.displacements.values()),dtype=float),atol=1e-9)
                 np.testing.assert_allclose(list(a.reactions.values()),list(b.reactions.values()),atol=1e-7)
 
+    def test_integer_coordinates_and_later_combination_mechanism_diagnostic(self):
+        from pynitegui.qt.model import Node
+        from pynitegui.qt.joint_springs import JointSpring
+        p=opposing();p.combinations={'Positive':{'Case 1':1.}}
+        for node in p.nodes.values():node.x,node.y=int(node.x),int(node.y)
+        k=p.E*p.A/120.
+        for project in (p,to_spatial(p)):
+            self.assertAlmostEqual(analyze(project).displacements['N2'][0],3/k,places=11)
+        p=Project(analysis_method='iterative');p.add_member((0.,0.),(120.,0.))
+        p.nodes['N1'].support='fixed';p.nodes['N3']=Node('N3',240,0,'fixed')
+        p.nodes['N2'].x=120
+        p.joint_springs={'J1':JointSpring('J1','N2','N3',1000.,'tension_only')}
+        p.loads={'F':Load('F','N2','FX',-10.)}
+        for project in (p,to_spatial(p)):
+            self.assertLess(analyze(project).displacements['N2'][0],0.)
+        p=Project(analysis_method='iterative');p.add_member((0.,0.),(120.,0.))
+        p.nodes['N1'].support,p.nodes['N2'].support='pin','roller'
+        p.members['M1'].kind,p.members['M1'].behavior='truss','tension_only'
+        p.loads={'F':Load('F','N2','FX',10.)}
+        p.combinations={'Pull':{'Case 1':1.},'Push':{'Case 1':-1.}}
+        with self.assertRaisesRegex(ValueError,'Iterative elastic analysis failed.*N2') as caught:analyze(p)
+        self.assertNotIn('could not localize',str(caught.exception))
+
 
 class IterativeModelTests(unittest.TestCase):
     def test_strict_current_schema_legacy_defaults_and_setting_validation(self):

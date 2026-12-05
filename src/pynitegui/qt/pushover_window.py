@@ -65,6 +65,7 @@ class PushoverWindow(QWidget):
         for name in ('preload','push','node','direction','limit','steps','retries','tolerance','bases','component','step','solve'):
             getattr(self,name).setObjectName('pushover_'+name)
         self.refresh_choices();controller.changed.connect(self.refresh)
+        if hasattr(window,'automation_mode'):window.automation_mode.changed.connect(self.refresh)
         if controller.last_settings is not None:self.set_inputs(controller.last_settings)
         self.refresh()
 
@@ -100,6 +101,7 @@ class PushoverWindow(QWidget):
             self.bases.item(i).setCheckState(Qt.CheckState.Checked if self.bases.item(i).text() in s.base_nodes else Qt.CheckState.Unchecked)
 
     def start(self):
+        if self.window.mcp_mode:return
         self.limit.interpretText()
         s=PushoverSettings(self.preload.currentText(),self.push.currentText(),self.node.currentText(),self.direction.currentText(),
             self.units.from_display(self.limit.value(),'rotation' if self.direction.currentText().startswith('R') else 'length'),
@@ -185,11 +187,14 @@ class PushoverWindow(QWidget):
         path,_=QFileDialog.getSaveFileName(self,'Export Steel Pushover Table','','CSV files (*.csv)')
         if not path:return
         kind=list(self.tables)[self.tabs.currentIndex()];headers,rows=pushover_table(self.result,self.units,kind,self.step.currentIndex())
-        from .reports import csv_text
+        def safe_csv(value):
+            if isinstance(value,str) and (value[:1] in ('\t','\r') or value.lstrip().startswith(('=','+','-','@'))):
+                return "'"+value
+            return value
         def write(stream):
             writer=csv.writer(stream);writer.writerow(['Steel pushover metadata',json.dumps(self.plot_metadata(),allow_nan=False)])
-            writer.writerow(['Table',kind,'Step',self.step.currentIndex()]);writer.writerow(headers)
-            writer.writerows([[csv_text(v) for v in row] for row in rows])
+            writer.writerow(['Table',kind,'Step',self.step.currentIndex()]);writer.writerow([safe_csv(v) for v in headers])
+            writer.writerows([[safe_csv(v) for v in row] for row in rows])
         self.write_file(path,write)
 
     def export_json(self):

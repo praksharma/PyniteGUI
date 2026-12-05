@@ -248,7 +248,7 @@ def analyze(project: Project, progress=None) -> AnalysisResult:
     try:
         solve_model(model, project, phase)
     except Exception as error:
-        if project.analysis_method == "p_delta" or any(node.support == "inclined" for node in project.nodes.values()):
+        if project.analysis_method in ("p_delta", "iterative") or any(node.support == "inclined" for node in project.nodes.values()):
             raise
         if not any(word in str(error).lower() for word in ("unstable", "singular", "instability")):
             raise

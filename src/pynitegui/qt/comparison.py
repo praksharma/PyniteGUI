@@ -136,7 +136,12 @@ class ComparisonWidget(QWidget):
         self.canvas.draw_idle()
 
     def inspect_distance(self):
-        self.inspection_x = self.project.units.from_display(self.distance.value(), "length")
+        from .diagrams import member_breaks
+        if self.spatial:
+            from .spatial_results import member_breaks
+        member = self.member.currentText()
+        length = member_breaks(self.project, member)[0] if member in self.project.members else 0.
+        self.inspection_x = min(length, max(0., self.project.units.from_display(self.distance.value(), "length")))
         self.refresh()
 
     def inspect_click(self, event):

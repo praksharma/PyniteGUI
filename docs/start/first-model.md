@@ -97,8 +97,8 @@ reference checks, then open the example and analyze with **F5**. Both use the
 Select the two members meeting at the internal/crown hinge and inspect their
 member-end moments: both are zero there. The hinge shares its translations but
 has no single rotation; its unused nodal RZ appears as n/a. The arch uses four
-straight frame segments. These released-frame examples cannot yet be converted
-with Create 3D Copy. See the [example reference](examples.md) for dimensions and
+straight frame segments. These released-frame examples can also be converted to 3D
+with **File > Create 3D Copy**, preserving their local RZ hinges. See the [example reference](examples.md) for dimensions and
 the supporting hand-equilibrium checks.
 
 ## Make One Change

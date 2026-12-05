@@ -209,6 +209,24 @@ def analyze_modal(project, settings, progress=None):
         inverse=LinearOperator(stiffness.shape,matvec=factor.solve)
         values,vectors=eigsh(mass,k=settings.modes,M=stiffness,Minv=inverse,which='LA',tol=1e-10,
                             maxiter=max(1000,10*count),v0=np.random.default_rng(0).normal(size=count))
+        # ARPACK's convergence test is in the stiffness inner product. For
+        # slender meshes, small errors in nearly massless stiff coordinates
+        # are amplified in K phi - omega^2 M phi. Two inverse subspace steps on
+        # the existing exact factorization, each followed by QR-orthonormalized
+        # Rayleigh-Ritz, remove those components without relaxing the gate below.
+        sparse_limit=100*np.finfo(float).eps*count*max(float(abs(values).max()),np.finfo(float).tiny)
+        if np.isfinite(values).all() and np.all(values > sparse_limit):
+            for _ in range(2):
+                trial=np.asarray(factor.solve(np.asarray(mass @ vectors)))
+                norms=np.linalg.norm(trial,axis=0)
+                if not np.isfinite(trial).all() or np.any(norms <= 0):break
+                basis_q,_=np.linalg.qr(trial/norms,mode='reduced')
+                reduced_k=basis_q.T @ (stiffness @ basis_q);reduced_m=basis_q.T @ (mass @ basis_q)
+                try:
+                    refined,small=eigh((reduced_m+reduced_m.T)*.5,(reduced_k+reduced_k.T)*.5)
+                except np.linalg.LinAlgError:
+                    break  # Rank-deficient mass subspace: the gates below decide.
+                values,vectors=refined,basis_q @ small
     order=np.argsort(values)[::-1];values,vectors=values[order],vectors[:,order]
     limit=100*np.finfo(float).eps*count*max(float(abs(values).max()),np.finfo(float).tiny)
     if not np.isfinite(values).all() or np.any(values <= limit):

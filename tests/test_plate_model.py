@@ -39,7 +39,7 @@ class PlateModelTests(unittest.TestCase):
                         {"edges": {}}, {"load_case": ""}):
             with self.subTest(changes=changes), self.assertRaises(ValueError):
                 replace(PlateDefinition(), **changes).validate()
-        for changes in ({"version": 6}, {"version": True}, {"nodes": {}}, {"units": "m-N"}):
+        for changes in ({"version": 7}, {"version": True}, {"nodes": {}}, {"units": "m-N"}):
             with self.assertRaises(ValueError):
                 PlateDefinition.from_dict({**PlateDefinition().to_dict(), **changes})
         # Control lines that subdivide a high-aspect rectangle into bounded cells are valid.
@@ -264,6 +264,121 @@ class PlateModelTests(unittest.TestCase):
             self.assertAlmostEqual(p2["V"], -60.0, places=6)
             probe = inspect_plate(combo, combo["element_names"][0], 0.25, -0.5)
             self.assertTrue(all(math.isfinite(probe[k]) for k in ("Sx", "Sy", "Txy", "displacement_u", "displacement_v")))
+
+    def test_v5_mat_foundation_migration_and_v6_schema(self):
+        from pynitegui.qt.official_plate import example_definition
+        mat = example_definition("official_mat_foundation")
+        saved = mat.to_dict()
+        self.assertEqual(saved["version"], 6)
+        v5_master = {k: v for k, v in saved.items()
+                     if k not in ("analysis_mode", "wall_supports", "wall_stories", "wall_loads")}
+        v5_master["version"] = 5
+        restored = PlateDefinition.from_dict(v5_master)
+        self.assertEqual(restored, mat)
+        self.assertEqual(restored.analysis_mode, "transverse")
+        self.assertEqual(restored.wall_supports, [])
+        # v5 must still reject v6-only fields and missing v5 fields.
+        with self.assertRaises(ValueError):
+            PlateDefinition.from_dict({**saved, "version": 5})
+        bad_v5 = dict(v5_master)
+        bad_v5.pop("point_loads")
+        with self.assertRaises(ValueError):
+            PlateDefinition.from_dict(bad_v5)
+
+    def test_subgrade_sign_consistency_across_all_planes(self):
+        ks, q = 0.1, 0.001
+        for plane in PLANES:
+            for mode in ("compression_only", "bilateral"):
+                with self.subTest(plane=plane, mode=mode):
+                    definition = PlateDefinition(
+                        width=120., height=120., thickness=12., mesh_size=30., plane=plane,
+                        pressure=q, edges=dict.fromkeys(("Left", "Right", "Bottom", "Top"), "Free"),
+                        subgrade_modulus=ks, subgrade_mode=mode)
+                    result = analyze_plate(definition)
+                    np.testing.assert_allclose(result["displacement"], q / ks, rtol=1e-9, atol=1e-12)
+                    np.testing.assert_allclose(result["nodal_bearing_pressure"], q, rtol=1e-9, atol=1e-12)
+                    self.assertEqual(result["active_soil_springs"], result["total_soil_springs"])
+            uplift = PlateDefinition(
+                width=120., height=120., thickness=12., mesh_size=30., plane=plane,
+                pressure=-q, edges=dict.fromkeys(("Left", "Right", "Bottom", "Top"), "Free"),
+                subgrade_modulus=ks, subgrade_mode="compression_only")
+            with self.assertRaisesRegex(ValueError, "Unstable plate/subgrade supports"):
+                analyze_plate(uplift)
+
+    def test_edge_and_corner_opening_point_loads_and_stories_inside_openings_rejected(self):
+        from pynitegui.qt.official_plate import example_definition
+        # Bottom edge-opening rim point load rejected in validate().
+        wall = example_definition("official_shear_wall_basic")
+        with self.assertRaisesRegex(ValueError, "opening"):
+            replace(wall, point_loads=[dict(case="E", x=48., y=0., direction="FX", magnitude=10.)]).validate()
+        # Corner-opening point load at (0, 0) rejected in validate().
+        corner = PlateDefinition(
+            width=120., height=120., mesh_size=20.,
+            openings=[dict(name="Cut", x_left=0., y_bott=0., width=40., height=40.)],
+            point_loads=[dict(case="Case 1", x=0., y=0., direction="FZ", magnitude=-5.)])
+        with self.assertRaisesRegex(ValueError, "opening"):
+            corner.validate()
+        # Solid jamb corner (24, 0) next to Door 1 remains valid and builds cleanly.
+        jamb = replace(wall, point_loads=[dict(case="E", x=24., y=0., direction="FX", magnitude=10.)])
+        jamb.validate()
+        build_plate(jamb)
+        # Wall story completely inside an opening rejected in validate().
+        bad_story = replace(wall, wall_stories=[*wall.wall_stories, dict(name="Bad", elevation=60., x_start=30., x_end=60.)])
+        with self.assertRaisesRegex(ValueError, "opening"):
+            bad_story.validate()
+
+    def test_auto_merged_point_loads_and_stories_exceeding_32_controls(self):
+        points = [dict(case="Case 1", x=2.0 * (i + 1), y=60., direction="FZ", magnitude=-1.) for i in range(40)]
+        loaded = PlateDefinition(width=120., height=120., mesh_size=20., point_loads=points)
+        loaded.validate()
+        self.assertGreater(len(build_plate(loaded).quads), 0)
+        stories = [dict(name=f"S{i + 1}", elevation=3.0 * (i + 1), x_start=0., x_end=120.) for i in range(32)]
+        tall = PlateDefinition(
+            width=120., height=120., mesh_size=20., plane="XY", pressure=0.,
+            edges=dict.fromkeys(("Left", "Right", "Bottom", "Top"), "Free"),
+            analysis_mode="shear_wall",
+            wall_supports=[dict(elevation=0., x_start=0., x_end=120.), dict(elevation=1.5, x_start=0., x_end=120.)],
+            wall_stories=stories,
+            wall_loads=[dict(story="S32", case="Case 1", kind="shear", magnitude=10.)])
+        tall.validate()
+        self.assertGreater(len(build_plate(tall).quads), 0)
+        # User-entered manual control lines stay capped at 32.
+        with self.assertRaisesRegex(ValueError, "32"):
+            PlateDefinition(width=120., height=120., mesh_size=20., x_control=[2.0 * (i + 1) for i in range(33)]).validate()
+
+    def test_shear_wall_zero_shear_ratio_left_edge_cutout_and_unapplied_pressure(self):
+        # Eccentric axial load (physically zero shear) must not blow up M_VL.
+        axial_wall = PlateDefinition(
+            width=120., height=120., thickness=12., mesh_size=20., plane="XY",
+            pressure=-0.05, load_case="D", load_factor=1.,
+            edges=dict.fromkeys(("Left", "Right", "Bottom", "Top"), "Simply supported"),
+            analysis_mode="shear_wall",
+            wall_supports=[dict(elevation=0., x_start=0., x_end=120.)],
+            wall_stories=[dict(name="Top", elevation=120., x_start=0., x_end=60.)],
+            wall_loads=[dict(story="Top", case="D", kind="axial", magnitude=100.)])
+        res = analyze_plate(axial_wall)
+        self.assertEqual(res["piers"][0]["M_VL"], 0.0)
+        # Unapplied transverse pressure is zeroed in shear_wall snapshots.
+        np.testing.assert_allclose(res["element_pressures"], 0.0, atol=1e-15)
+        np.testing.assert_allclose(res["pressure_coefficients"], [0.0, 0.0, 0.0], atol=1e-15)
+        # Mirror-image left-edge vs right-edge bottom cutouts recover matching cantilever moments.
+        beams = {}
+        for side, x_left in (("left", 0.), ("right", 80.)):
+            d = PlateDefinition(
+                width=120., height=120., thickness=12., mesh_size=20., plane="XY",
+                pressure=0., load_case="D", load_factor=1.,
+                edges=dict.fromkeys(("Left", "Right", "Bottom", "Top"), "Free"),
+                openings=[dict(name="Cut", x_left=x_left, y_bott=0., width=40., height=60.)],
+                analysis_mode="shear_wall",
+                wall_supports=[dict(elevation=0., x_start=0., x_end=120.)],
+                wall_stories=[dict(name="Top", elevation=120., x_start=0., x_end=120.)],
+                wall_loads=[dict(story="Top", case="D", kind="axial", magnitude=70.)])
+            beams[side] = analyze_plate(d)["coupling_beams"][0]
+        self.assertAlmostEqual(beams["left"]["M"], 600.0, places=6)
+        self.assertAlmostEqual(beams["right"]["M"], 600.0, places=6)
+        self.assertAlmostEqual(beams["left"]["V"], -20.0, places=6)
+        self.assertAlmostEqual(beams["right"]["V"], 20.0, places=6)
+        self.assertAlmostEqual(abs(beams["left"]["M_VH"]), abs(beams["right"]["M_VH"]), places=6)
 
 
 if __name__ == "__main__":

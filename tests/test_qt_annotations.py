@@ -140,3 +140,20 @@ class AnnotationTests(unittest.TestCase):
         for options in (ReportOptions(loads=1), ReportOptions(supports=None)):
             with self.assertRaisesRegex(ValueError, "boolean"):
                 options.validate()
+
+    def test_symbols_before_first_label_are_reserved_obstacles(self):
+        from pynitegui.qt.diagram_labels import reserve_annotation
+        project = example_project("portal")
+        result = solve(project)
+        counts = []
+        for ids in (False, True):
+            ax = Figure().add_subplot()
+            draw_structure(ax, project, result, "moment", palette=LIGHT, ids=ids, end_values=False, extrema=False)
+            identities = {artist.get_gid() for artist in ax._diagram_label_layout.obstacles}
+            self.assertIn("support-N1", identities)
+            counts.append(len(ax._diagram_label_layout.obstacles))
+        self.assertEqual(counts[0], counts[1])
+        ax = Figure().add_subplot()
+        text = ax.text(0, 0, "guide")
+        reserve_annotation(ax, text)
+        self.assertEqual(ax._diagram_label_layout.obstacles, [text])

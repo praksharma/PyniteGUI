@@ -2,8 +2,50 @@
 
 ## Unreleased
 
+- Fix 51 verified defects across solvers, plates/shear walls, Qt UI/3D viewport,
+  MCP automation, and documentation:
+  - **Solvers:** signed yield-surface gradient `SignedSteelSection.G` in steel
+    pushover (fixing negative-moment failure and unphysical negative axial plastic
+    work), float64 axis casting in `iterative_solver`, shift-invert sparse
+    stability checks and 2-step inverse-subspace eigen-refinement on `> 600`-DOF
+    slender models (`inclined_supports`, `pushover`, `modal`), preserved 2D
+    iterative-elastic instability diagnostics, `ComparisonWidget` max-length
+    clamping, opposite-sign absolute tie determinism in `station_queries`, and
+    sub-tolerance 2D member rejection in `Project.validate()`.
+  - **Plates, Mats & Shear Walls:** bump `.pyniteplate` to version 6 while
+    restoring strict PR #4 version 5 migration compatibility, align subgrade
+    `compression_only` direction and bearing-pressure sign with `+normal` across
+    `XY`/`XZ`/`YZ`, reject unmeshed point loads on edge-touching openings and
+    opening-enclosed wall stories at validation time, add force-scaled shear-span
+    noise floors and attached-edge integration for left-edge coupling beams, clear
+    transverse pressures/edge supports and fix lateral labels/CSV columns in
+    `shear_wall` mode, add atomic rollback in `PlateLoadsDialog`, allow
+    auto-merged load/story controls above 32, support pending plane/mode switches
+    with existing point loads, deduplicate `surface_placement` control lines, and
+    align `MeshWorkspace` circumferential spinbox max with `1600`.
+  - **UI, Results & 3D Viewport:** align all 20 3D Members table headers, fix
+    `YZ` rectangular surface positive pressure label (`-X`), fix 2D joint-spring
+    geometry preview and live/deformed/peak support for joint-spring-only models,
+    protect GNOME Wayland client window controls from `menuBar()` detachment, add
+    `WA_DeleteOnClose` on `SpatialDiagramDialog`, restore `camera.up` cleanly
+    after Top/Bottom XZ orientation in `viewer.js`/`gizmo.js`, refresh 3D
+    inspector surface/released-member results and `GeometryPanel` dropdowns,
+    preserve 6-decimal distributed load positions and canonical level elevations,
+    prune saved groups on table deletion, clear stale unilateral result tabs, add
+    near-zero diagram/colour-map noise floors, prevent float64 ULP probe collapse
+    on near-coincident load breaks, draw 3D modal twist ticks on the deformed
+    centerline, escape CSV formula prefixes in Modal/Pushover/Slab exports, and
+    fix report markers/headers and `reserve_annotation()` initialization.
+  - **MCP & Docs:** lock/unlock `ModalWindow` and `PushoverWindow` in MCP mode,
+    preserve `iteration_summary`/`active_state_note` alongside inclined supports,
+    isolate `analysis_status`/`cancel_analysis` across `load_project()` sessions,
+    restore live `analysis_cancel_button` state on MCP exit, update MCP server
+    instructions, and fix stale scripts, recipes, snippets, and menu paths across
+    `GUIDE.md`, `TODO.md`, `scripts/docs.py`, and authored tutorials.
+
 - Add in-plane shear wall membrane & pier/coupling-beam analysis to the separate
-  plate workspace (`analysis_mode="shear_wall"` on `Quad` elements): geometry-owned
+  plate workspace (`analysis_mode="shear_wall"` on `Quad` elements, `.pyniteplate`
+  v6): geometry-owned
   wall support segments (`wall_supports`), story diaphragm lines (`wall_stories`),
   distributed story shear and axial loads (`wall_loads`), membrane stress contours
   (`Sx`, `Sy`, `Txy`), in-plane lateral (`u`) and vertical (`v`) displacements,

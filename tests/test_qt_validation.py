@@ -124,6 +124,17 @@ class ValidationTests(unittest.TestCase):
                 with self.subTest(text=text), self.assertRaisesRegex(ValueError, message):
                     Project.open(path)
 
+    def test_sub_tolerance_planar_member_is_rejected_without_topology_crash(self):
+        from pynitegui.qt.model import Member, Node
+        project = Project.from_dict(document())
+        project.nodes["N3"] = Node("N3", 1e-12, 0.0)
+        project.nodes["N4"] = Node("N4", 60.0, 50.0)
+        project.members["M2"] = Member("M2", "N1", "N3", project.default_material, project.default_section)
+        with self.assertRaisesRegex(ValueError, "M2: length must be finite"):
+            project.validate()
+        issues = project.analysis_topology_issues()
+        self.assertTrue(any("too short" in issue for issue in issues), issues)
+
     def test_failed_open_preserves_editor_and_saved_file(self):
         app = QApplication.instance() or QApplication([])
         window = MainWindow()

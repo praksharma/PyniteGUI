@@ -33,7 +33,7 @@ class ModelTablesDialog(QDialog):
         self.constructors = {"nodes": Node, "members": Member, "loads": Load}
         if self.spatial:
             from .spatial_model import SpatialNode, SpatialMember, SpatialLoad, RESTRAINT_FIELDS, SPRING_FIELDS
-            from .spatial_releases import RELEASE_FIELDS
+            from .spatial_releases import RELEASE_FIELDS, release_axis
             self.fields = {"nodes": ("name", "x", "y", "z", "support", *RESTRAINT_FIELDS, *SPRING_FIELDS, "support_angle", "support_elevation"),
                            "members": ("name", "start", "end", "material", "section", "roll", "kind", *RELEASE_FIELDS),
                            "loads": (*FIELDS["loads"][:-1], "elevation", "units")}
@@ -72,7 +72,7 @@ class ModelTablesDialog(QDialog):
                                 *("Restrain " + dof for dof in DOFS),
                                 *(f"Spring {dof} ({project.units.stiffness if index < 3 else project.units.rotational_stiffness})" for index, dof in enumerate(DOFS)), "Normal azimuth (deg)", "Normal elevation (deg)"]
             headers["members"] = ["ID", "Start", "End", "Material", "Section", "Roll (deg)", "Type",
-                                   "Start RX", "Start RY", "Start RZ", "End RX", "End RY", "End RZ"]
+                                   *(f"{'Start' if 'start' in key else 'End'} {release_axis(key)}" for key in RELEASE_FIELDS)]
             headers["loads"] = [*headers["loads"][:-2], "Azimuth (deg)", "Elevation (deg)", "Magnitude units"]
         headers["nodes"].extend(f"Imposed {movement_label(key)} ({'rad' if key.startswith('settlement_r') else project.units.length})" for key in self.movement_keys)
         headers['nodes'].extend(key.removeprefix('spring_').removesuffix('_mode').upper()+' spring action' for key in self.spring_modes)
@@ -268,6 +268,18 @@ class ModelTablesDialog(QDialog):
                 applicable = support == "inclined" if key == "settlement_normal" else table.item(row, self.fields["nodes"].index("restraint_"+key.removeprefix("settlement_"))).checkState() == Qt.CheckState.Checked
                 item.setFlags(item.flags() | Qt.ItemFlag.ItemIsEnabled if applicable else item.flags() & ~Qt.ItemFlag.ItemIsEnabled)
                 item.setToolTip("Imposed rigid support motion. Same value in every combination, independent of load factors. Rotations use radians.")
+            for key in self.spring_modes:
+                stiffness_item = table.item(row, self.fields["nodes"].index(key.removesuffix("_mode")))
+                widget = table.cellWidget(row, self.fields["nodes"].index(key))
+                if stiffness_item is None or widget is None:
+                    continue
+                try:
+                    positive = float(stiffness_item.text()) > 0
+                except ValueError:
+                    positive = False
+                widget.setEnabled(positive)
+                if not positive:
+                    widget.setCurrentIndex(widget.findData("bilateral"))
 
     def refresh_references(self):
         for kind, keys in (("members", ("start", "end")), ("loads", ("target",))):
@@ -325,7 +337,10 @@ class ModelTablesDialog(QDialog):
                     elif kind == "nodes" and key in ("support_angle", "support_elevation") and values.get("support") != "inclined":
                         value = 0.
                     elif widget is not None:
-                        value = widget.currentData() if widget.property('enum_data') else widget.currentText()
+                        if not widget.isEnabled() and (key == "behavior" or key in self.spring_modes):
+                            value = "bilateral"
+                        else:
+                            value = widget.currentData() if widget.property('enum_data') else widget.currentText()
                     elif key in self.boolean_fields:
                         value = item.checkState() == Qt.CheckState.Checked
                         if kind == "nodes" and values["support"] != "custom" and not (self.spatial and values["support"] == "inclined"):
@@ -351,14 +366,10 @@ class ModelTablesDialog(QDialog):
                     values["support_angle"] = 0.
                     if self.spatial:
                         values["support_elevation"] = 0.
-                if kind == 'nodes':
-                    for key in self.spring_modes:
-                        if values[key.removesuffix('_mode')] == 0:
-                            values[key] = 'bilateral'
-                if kind == 'members' and values['kind'] == 'frame':
-                    values['behavior'] = 'bilateral'
                 entities[values["name"]] = constructor(**values)
             setattr(candidate, kind, entities)
+        from .organization import prune_groups
+        prune_groups(candidate)
         candidate.validate()
         return candidate
 

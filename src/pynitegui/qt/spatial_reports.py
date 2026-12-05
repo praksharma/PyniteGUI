@@ -11,7 +11,7 @@ from .annotations import combination_loads
 from .diagram_labels import add_diagram_label, reserve_annotation
 from .spatial_model import DOFS
 from .support_axes import support_normal
-from .spatial_results import DIAGRAM_AXES, LABELS, QUANTITIES, UNITS, member_axes, sampled_member
+from .spatial_results import DIAGRAM_AXES, LABELS, QUANTITIES, UNITS, member_axes, sample_noise_floor, sampled_member
 from .theme import LIGHT
 
 
@@ -48,6 +48,8 @@ def diagram_geometry(rows, kind, amplitude, span, side=1, sign=1):
     low = min((float(values[:, index].min()) for _, _, values, _ in rows), default=0.)
     high = max((float(values[:, index].max()) for _, _, values, _ in rows), default=0.)
     peak = max(abs(low), abs(high))
+    if peak <= sample_noise_floor(kind, [values for _, _, values, _ in rows], span):
+        peak = 0.
     factor = amplitude / 100 * span / peak if peak else 0.
     return [(name, points, points + values[:, index, None] * axes[DIAGRAM_AXES[index]] * factor * side * sign,
              values[:, index]) for name, points, values, axes in rows], (low, high)
@@ -166,18 +168,24 @@ def draw_report(ax, project, result, rows, kind, view, options):
             label = f"{load.name}: {magnitude} {getattr(units, quantity)} | {load.direction}"
             fractions = np.linspace(load.position, load.end_position, 7) if load.kind == "distributed" else [load.position]
             peak = max(abs(load.magnitude), abs(load.end_magnitude)) if load.kind == "distributed" else abs(load.magnitude)
+            normal = np.cross(*basis)
+            # Only a load whose direction is edge-on to the view becomes a marker;
+            # a short in-plane arrow (e.g. near a zero crossing) is not out-of-plane.
+            edge_on = np.linalg.norm(basis @ vector) < 1e-8 * max(np.linalg.norm(vector), 1e-300)
             for fraction in fractions:
                 magnitude = (load.magnitude + (load.end_magnitude - load.magnitude) *
                              (fraction - load.position) / (load.end_position - load.position) if load.kind == "distributed" else load.magnitude)
-                if not magnitude:
+                # Interpolation leaves ~1e-16 round-off at a sign change.
+                if not magnitude or abs(magnitude) < peak * 1e-8:
                     continue
                 head = a + fraction * (b - a)
                 tail = head - vector * span * .07 * magnitude / peak
                 start, end = project_points(tail), project_points(head)
-                if np.linalg.norm(end - start) < span * length_factor * 1e-8:
-                    normal = np.cross(*basis)
+                if edge_on:
                     ax.plot(*end, marker="o" if vector @ normal * magnitude > 0 else "x", color=LIGHT["load"],
                             markerfacecolor="white", markersize=6, zorder=5)
+                elif np.linalg.norm(end - start) < span * length_factor * 1e-8:
+                    continue
                 else:
                     ax.update_datalim([start, end])
                     delta = end - start

@@ -63,6 +63,7 @@ class ModalWindow(QWidget):
         plot_layout.insertWidget(1,self.toolbar)
         splitter.addWidget(plot);splitter.setSizes([240,430])
         self.refresh_choices();controller.changed.connect(self.refresh)
+        if hasattr(window,'automation_mode'):window.automation_mode.changed.connect(self.refresh)
         if controller.last_settings is not None:self.set_inputs(controller.last_settings)
         self.refresh()
 
@@ -85,6 +86,7 @@ class ModalWindow(QWidget):
         self.gravity.setProperty('initial_value',self.gravity.value())
 
     def start(self):
+        if self.window.mcp_mode:return
         from .app import unit_value
         self.gravity.interpretText()
         settings=ModalSettings(self.combination.currentText(),self.modes.value(),self.direction.currentText(),unit_value(self.gravity,self.units,'length'))
@@ -182,7 +184,8 @@ class ModalWindow(QWidget):
                 # when their centreline translations vanish.
                 radius=.025*max(length,1.)
                 for x in (.25,.5,.75):
-                    twist=amplitude*((1-x)*end[3]+x*end[9]);center=a+(b-a)*x
+                    twist=amplitude*((1-x)*end[3]+x*end[9])
+                    center=a+(b-a)*x+amplitude*(R.T @ (interpolation(length,x) @ end))
                     arm=R.T @ np.array((0.,radius*np.cos(twist),radius*np.sin(twist)))
                     tick=np.array([center-arm,center+arm])*self.units.length_factor
                     axes.plot(tick[:,0],tick[:,2],tick[:,1],color=palette['accent'],linewidth=1.)
@@ -212,15 +215,18 @@ class ModalWindow(QWidget):
         if not path:return
         kind=list(self.tables)[self.tabs.currentIndex()]
         headers,rows=modal_table(self.result,self.units,kind,self.mode.currentIndex()+1)
-        from .reports import csv_text
+        def safe_csv(value):
+            if isinstance(value,str) and (value[:1] in ('\t','\r') or value.lstrip().startswith(('=','+','-','@'))):
+                return "'"+value
+            return value
         def write(stream):
             r=self.result
-            writer=csv.writer(stream);writer.writerow(['Analysis','Modal','Snapshot',r.snapshot_id,
+            writer=csv.writer(stream);writer.writerow([safe_csv(v) for v in ('Analysis','Modal','Snapshot',r.snapshot_id,
                 'Analyzed (UTC)',r.analyzed_at,'Model signature',r.model_signature,'Configuration',r.configuration_signature,
                 'Mass combination',r.settings.combination,'Weight direction',r.settings.direction,
                 'Gravity (in/s²)',r.settings.gravity,'Engine',r.engine_version,'Units',self.units.key,
-                'Table',kind,'Mode',self.mode.currentIndex()+1 if kind=='shapes' else 'All'])
-            writer.writerow(headers);writer.writerows([[csv_text(v) for v in row] for row in rows])
+                'Table',kind,'Mode',self.mode.currentIndex()+1 if kind=='shapes' else 'All')])
+            writer.writerow([safe_csv(v) for v in headers]);writer.writerows([[safe_csv(v) for v in row] for row in rows])
         self.write_file(path,write)
 
     def export_json(self):

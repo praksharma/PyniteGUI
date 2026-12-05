@@ -288,11 +288,12 @@ class AutomationCommands:
                     'total_rows':len(rows),'offset':offset,'unit_system':window.project.unit_system,'analysis_state':'Current',
                     'mode':arguments.get('mode',1) if arguments.get('kind','frequencies')=='shapes' else None}
         if name == "analysis_status":
-            if arguments.get("job_id") and arguments["job_id"] != window.analysis_job_id:
+            current_job_id = self.current_session_job_id()
+            if arguments.get("job_id") and arguments["job_id"] != current_job_id:
                 raise AutomationError("unknown_job", "The job is no longer the current analysis job.")
             return self.status()
         if name == "cancel_analysis":
-            if arguments["job_id"] != window.analysis_job_id:
+            if arguments["job_id"] != self.current_session_job_id():
                 raise AutomationError("unknown_job", "The job is no longer the current analysis job.")
             if window.thread is None:
                 raise AutomationError("job_finished", "The analysis job has already stopped.")
@@ -328,9 +329,9 @@ class AutomationCommands:
                     raise AutomationError("invalid_query", "surface_elements requires a surface_id present in the solved snapshot.")
                 selected = result.for_combination(combination)
                 headers, rows = surface_table(window.project, selected, surface)
-                local_metadata = {"surface_id": surface, "sample": "Element centres, xi=eta=0; moments/stresses unsmoothed, recovered Q smoothed",
+                local_metadata.update({"surface_id": surface, "sample": "Element centres, xi=eta=0; moments/stresses unsmoothed, recovered Q smoothed",
                                   "local_axes": centre_results(selected, surface)[0]["axes"],
-                                  "convention": "Local x=i->j, y=i->n, z=x cross y. Membrane tension positive. Raw Quad shear unavailable; recovered Q is a separate masked centre fit. No combined face stresses or design checks."}
+                                  "convention": "Local x=i->j, y=i->n, z=x cross y. Membrane tension positive. Raw Quad shear unavailable; recovered Q is a separate masked centre fit. No combined face stresses or design checks."})
                 from .quad_shear_snapshot import summary
                 local_metadata['shear_recovery']=summary(surface_recovery(selected,surface))
             else:
@@ -342,7 +343,7 @@ class AutomationCommands:
                     quantities = ("force",)*3+("moment",)*3 if result.spatial else ("force", "force", "moment")
                     def reaction_units(values):
                         return [units.to_display(value, quantity) for value, quantity in zip(values, quantities)]
-                    local_metadata = {"inclined_supports": {key: {
+                    local_metadata.update({"inclined_supports": {key: {
                         **({"normal_azimuth_deg": row["normal_azimuth_deg"], "normal_elevation_deg": row["normal_elevation_deg"], "normal_global_xyz": row["normal"]}
                            if result.spatial else {"tangent_angle_deg": row["tangent_angle_deg"], "normal_global_xy": row["normal"]}),
                         "normal_reaction": units.to_display(row["normal_reaction_kip"], "force"),
@@ -350,7 +351,7 @@ class AutomationCommands:
                         for key, row in inclined.items() if key in names},
                         "support_reaction_units": [getattr(units, quantity) for quantity in quantities],
                         "support_reaction_note": ("Rigid/spring vectors are global "+("FX/FY/FZ/MX/MY/MZ" if result.spatial else "FX/FY/MZ")+
-                            "; normal_reaction uses force units and the listed normal sign. Node rows contain their total. Springs retain global axes. An exactly redundant normal has zero separate normal force; additional global restraints own that reaction.")}
+                            "; normal_reaction uses force units and the listed normal sign. Node rows contain their total. Springs retain global axes. An exactly redundant normal has zero separate normal force; additional global restraints own that reaction.")})
                 movements = getattr(result.solver, "_pynitegui_support_movements", {})
                 if kind == "nodes" and movements:
                     names = {row[0] for row in rows[offset:offset+limit]}
@@ -370,8 +371,8 @@ class AutomationCommands:
                     names = {row[0] for row in rows[offset:offset+limit]}
                     motion_rows = [row for row in motion_rows if row[0] in names]
                     if motion_rows:
-                        local_metadata = {"released_end_translations": {"headers": motion_headers, "rows": motion_rows},
-                            "translation_note": "Recovered member-side DX/DY/DZ use rolled local axes and the header length units; they can differ from the global joint motions. Includes only members present on this result page."}
+                        local_metadata.update({"released_end_translations": {"headers": motion_headers, "rows": motion_rows},
+                            "translation_note": "Recovered member-side DX/DY/DZ use rolled local axes and the header length units; they can differ from the global joint motions. Includes only members present on this result page."})
             return {**self.identity(), **self.snapshot(), "combination": combination,
                     **local_metadata,
                     "unit_system": window.project.unit_system, "headers": headers, "rows": rows[offset:offset+limit],
@@ -389,8 +390,36 @@ class AutomationCommands:
                                            "model_signature": result.model_signature,
                                            "analysis_method": result.analysis_method, "method_label": result.method_label}
 
+    def _stale_job_session(self):
+        window = self.window
+        if window.analysis_job_session is not None and window.analysis_job_session != window.project_session:
+            return True
+        kind = getattr(window, "analysis_kind", "static")
+        if kind == "steel_pushover":
+            from .pushover_jobs import controller
+            session = controller(window).session
+            return session is not None and session != window.project_session
+        if kind == "modal":
+            from .modal_jobs import controller
+            session = controller(window).session
+            return session is not None and session != window.project_session
+        return False
+
+    def current_session_job_id(self):
+        if self._stale_job_session():
+            return None
+        return self.window.analysis_job_id
+
     def status(self):
         window = self.window
+        if self._stale_job_session():
+            return {**self.identity(), "job_id": None, "running": False,
+                    "job_session_id": None, "job_model_revision": None,
+                    "phase": "",
+                    "state": "Current" if window.result is not None else "Not analyzed",
+                    "error": "",
+                    "snapshot": self.snapshot(),
+                    "available_combinations": list(window.result.solver.load_combos) if window.result is not None else []}
         if getattr(window,'analysis_kind','static')=='steel_pushover':
             from .pushover_jobs import controller
             return {**self.identity(),**controller(window).status()}

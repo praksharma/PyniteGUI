@@ -13,6 +13,7 @@ from PySide6.QtWidgets import QCheckBox, QComboBox, QDialog, QDoubleSpinBox, QHB
 from .analysis import model_signature
 from .plot_export import SnapshotPlotToolbar, snapshot_metadata
 from .diagram_labels import add_diagram_label, reserve_annotation
+from .spatial_results import break_tolerance, merge_breaks, probe_epsilon
 from .annotations import combination_loads, load_label, support_label, support_geometry, spring_geometry, release_geometry, moment_geometry
 from .theme import colors, restyle_figure, style_axes
 
@@ -21,19 +22,20 @@ def member_breaks(project, name):
     member = project.members[name]
     a, b = project.nodes[member.start], project.nodes[member.end]
     length = math.hypot(b.x - a.x, b.y - a.y)
-    breaks = {0.0, length}
+    breaks = []
     for load in project.loads.values():
         if load.target == name:
-            breaks.add(load.position * length)
+            breaks.append(load.position * length)
             if load.kind == "distributed":
-                breaks.add(load.end_position * length)
+                breaks.append(load.end_position * length)
     # Physical members can also be segmented at intermediate model nodes.
     for node in project.nodes.values():
         distance = ((node.x - a.x) * (b.x - a.x) + (node.y - a.y) * (b.y - a.y)) / length
         cross = (node.x - a.x) * (b.y - a.y) - (node.y - a.y) * (b.x - a.x)
         if 0 < distance < length and abs(cross) < length * 1e-8:
-            breaks.add(distance)
-    return length, sorted(breaks)
+            breaks.append(distance)
+    # Near-coincident stations would collapse one-sided probes below float64 ULP.
+    return length, merge_breaks(breaks, length)
 
 
 def member_values(project, result, name, distance, side="right"):
@@ -44,9 +46,9 @@ def member_values(project, result, name, distance, side="right"):
         raise ValueError("Unknown inspection side.")
     query = distance
     for index, boundary in enumerate(boundaries[1:-1], 1):
-        if abs(distance - boundary) <= max(length * 1e-10, 1e-10):
+        if abs(distance - boundary) <= break_tolerance(length):
             gap = min(boundary - boundaries[index - 1], boundaries[index + 1] - boundary)
-            epsilon = min(gap * 1e-5, max(length * 1e-8, 1e-8))
+            epsilon = probe_epsilon(gap, length)
             query = boundary + (epsilon if side == "right" else -epsilon)
             break
     solver, combo = result.solver.members[name], result.combination
@@ -83,7 +85,7 @@ def sample_member(project, result, name):
     xs, locations = [], []
     for left, right in zip(boundaries, boundaries[1:]):
         points = np.linspace(left, right, max(3, math.ceil(80 * (right - left) / length) + 1))
-        epsilon = min((right - left) * 1e-5, max(length * 1e-8, 1e-8))
+        epsilon = probe_epsilon(right - left, length)
         queries = points.copy()
         if left > 0:
             queries[0] += epsilon

@@ -11,6 +11,16 @@ ANALYSIS_MODES = ("transverse", "shear_wall")
 WALL_LOAD_KINDS = ("shear", "axial")
 
 
+def _story_inside_opening(elev, x0, x1, width, height, opening):
+    ox0, oy0 = opening["x_left"], opening["y_bott"]
+    ox1, oy1 = ox0 + opening["width"], oy0 + opening["height"]
+    in_y = (oy0 < elev or (math.isclose(oy0, 0., abs_tol=1e-9) and math.isclose(elev, 0., abs_tol=1e-9))) and (
+        elev < oy1 or (math.isclose(oy1, height, abs_tol=1e-9) and math.isclose(elev, height, abs_tol=1e-9)))
+    covered_left = ox0 < x0 or (math.isclose(ox0, 0., abs_tol=1e-9) and math.isclose(x0, 0., abs_tol=1e-9))
+    covered_right = x1 < ox1 or (math.isclose(ox1, width, abs_tol=1e-9) and math.isclose(x1, width, abs_tol=1e-9))
+    return in_y and covered_left and covered_right
+
+
 def validate_shear_wall_fields(definition):
     if not isinstance(definition.analysis_mode, str) or definition.analysis_mode not in ANALYSIS_MODES:
         raise ValueError("Analysis mode must be transverse or shear_wall.")
@@ -39,6 +49,12 @@ def validate_shear_wall_fields(definition):
         elev, x0, x1 = story["elevation"], story["x_start"], story["x_end"]
         if not (0. <= elev <= definition.height and 0. <= x0 < x1 <= definition.width and x1 - x0 >= 1e-6):
             raise ValueError("Wall stories must lie within the wall height and span a positive width interval.")
+        if isinstance(definition.openings, list):
+            for opening in definition.openings:
+                if (isinstance(opening, dict) and {"x_left", "y_bott", "width", "height"} <= set(opening)
+                        and all(finite_number(opening[k]) for k in ("x_left", "y_bott", "width", "height"))
+                        and _story_inside_opening(elev, x0, x1, definition.width, definition.height, opening)):
+                    raise ValueError(f"Wall story {name} lies completely inside opening {opening.get('name', '')}.")
     if not isinstance(definition.wall_loads, list) or len(definition.wall_loads) > 64:
         raise ValueError("Use at most 64 shear wall story loads.")
     for load in definition.wall_loads:
@@ -355,7 +371,7 @@ def recover_piers_and_beams(definition, elements, combination):
     u, v, _, _ = PLANES[definition.plane]
     pier_results = []
     for pier in identify_piers(definition, elements):
-        P, M, V = 0., 0., 0.
+        P, M, V, p_abs, v_abs = 0., 0., 0., 0., 0.
         for plate in pier["elements"]:
             xi = (plate.i_node.X, plate.i_node.Y, plate.i_node.Z)[u] - definition.origin[u]
             yi = (plate.i_node.X, plate.i_node.Y, plate.i_node.Z)[v] - definition.origin[v]
@@ -364,13 +380,17 @@ def recover_piers_and_beams(definition, elements, combination):
                 f = plate.f(combination)
                 Pi, Pj = float(f[1, 0]), float(f[7, 0])
                 P += -Pi - Pj
+                p_abs += abs(Pi) + abs(Pj)
                 xi_p = xi - (pier["x"] + pier["width"] / 2.)
                 xj_p = xj - (pier["x"] + pier["width"] / 2.)
                 M += -(Pi * xi_p + Pj * xj_p)
                 Vi, Vj = -float(f[0, 0]), -float(f[6, 0])
                 V += -Vi - Vj
+                v_abs += abs(Vi) + abs(Vj)
+        force_scale = max(abs(P), abs(M) / pier["width"], p_abs, v_abs)
+        v_tol = max(1e-12, 1e-8 * force_scale)
         denom = V * pier["width"]
-        m_vl = M / denom if abs(denom) > 1e-12 else 0.
+        m_vl = M / denom if abs(V) > v_tol and abs(denom) > 1e-12 else 0.
         pier_results.append({
             "name": pier["name"], "x": float(pier["x"]), "y": float(pier["y"]),
             "width": float(pier["width"]), "height": float(pier["height"]),
@@ -379,22 +399,46 @@ def recover_piers_and_beams(definition, elements, combination):
         })
     beam_results = []
     for beam in identify_coupling_beams(definition, elements):
-        P, M, V = 0., 0., 0.
+        P, M, V, p_abs, v_abs = 0., 0., 0., 0., 0.
+        use_right_edge = (
+            math.isclose(beam["x"], 0., abs_tol=1e-9)
+            and beam["x"] + beam["length"] < definition.width - 1e-9
+        )
         for plate in beam["elements"]:
-            xi = (plate.i_node.X, plate.i_node.Y, plate.i_node.Z)[u] - definition.origin[u]
-            yi = (plate.i_node.X, plate.i_node.Y, plate.i_node.Z)[v] - definition.origin[v]
-            yn = (plate.n_node.X, plate.n_node.Y, plate.n_node.Z)[v] - definition.origin[v]
-            if math.isclose(xi, beam["x"], abs_tol=1e-7):
-                f = plate.f(combination)
-                Pi, Pn = float(f[0, 0]), float(f[18, 0])
-                P += -Pi - Pn
-                yi_cb = yi - (beam["y"] + beam["height"] / 2.)
-                yn_cb = yn - (beam["y"] + beam["height"] / 2.)
-                M += -(Pi * yi_cb + Pn * yn_cb)
-                Vi, Vn = -float(f[1, 0]), -float(f[19, 0])
-                V += -Vi - Vn
+            if use_right_edge:
+                xj = (plate.j_node.X, plate.j_node.Y, plate.j_node.Z)[u] - definition.origin[u]
+                yj = (plate.j_node.X, plate.j_node.Y, plate.j_node.Z)[v] - definition.origin[v]
+                ym = (plate.m_node.X, plate.m_node.Y, plate.m_node.Z)[v] - definition.origin[v]
+                if math.isclose(xj, beam["x"] + beam["length"], abs_tol=1e-7):
+                    f = plate.f(combination)
+                    Pj, Pm = float(f[6, 0]), float(f[12, 0])
+                    P += Pj + Pm
+                    p_abs += abs(Pj) + abs(Pm)
+                    yj_cb = yj - (beam["y"] + beam["height"] / 2.)
+                    ym_cb = ym - (beam["y"] + beam["height"] / 2.)
+                    M += Pj * yj_cb + Pm * ym_cb
+                    Vj, Vm = float(f[7, 0]), float(f[13, 0])
+                    V += -Vj - Vm
+                    v_abs += abs(Vj) + abs(Vm)
+            else:
+                xi = (plate.i_node.X, plate.i_node.Y, plate.i_node.Z)[u] - definition.origin[u]
+                yi = (plate.i_node.X, plate.i_node.Y, plate.i_node.Z)[v] - definition.origin[v]
+                yn = (plate.n_node.X, plate.n_node.Y, plate.n_node.Z)[v] - definition.origin[v]
+                if math.isclose(xi, beam["x"], abs_tol=1e-7):
+                    f = plate.f(combination)
+                    Pi, Pn = float(f[0, 0]), float(f[18, 0])
+                    P += -Pi - Pn
+                    p_abs += abs(Pi) + abs(Pn)
+                    yi_cb = yi - (beam["y"] + beam["height"] / 2.)
+                    yn_cb = yn - (beam["y"] + beam["height"] / 2.)
+                    M += -(Pi * yi_cb + Pn * yn_cb)
+                    Vi, Vn = -float(f[1, 0]), -float(f[19, 0])
+                    V += -Vi - Vn
+                    v_abs += abs(Vi) + abs(Vn)
+        force_scale = max(abs(P), abs(M) / beam["height"], p_abs, v_abs)
+        v_tol = max(1e-12, 1e-8 * force_scale)
         denom = V * beam["height"]
-        m_vh = M / denom if abs(denom) > 1e-12 else 0.
+        m_vh = M / denom if abs(V) > v_tol and abs(denom) > 1e-12 else 0.
         beam_results.append({
             "name": beam["name"], "x": float(beam["x"]), "y": float(beam["y"]),
             "length": float(beam["length"]), "height": float(beam["height"]),

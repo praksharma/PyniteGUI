@@ -34,21 +34,34 @@ def signed_spans(points, values):
 
 
 def member_samples(project, result, kind):
+    return sampled_rows(project, result, kind)[0]
+
+
+def sampled_rows(project, result, kind):
+    """Canvas rows for one component plus its numerical-zero floor (canonical units)."""
     spatial = getattr(project, "dimension", "2D") == "3D"
     from .diagrams import sample_member
-    from .spatial_results import QUANTITIES, sampled_member
+    from .spatial_results import QUANTITIES, noise_floor, sampled_member
     rows = {}
+    forces = moments = 0.
     for name, member in project.members.items():
         if spatial:
             xs, samples, _ = sampled_member(project, result, name)
             values = samples[:, QUANTITIES.index(kind)]
+            if len(samples):
+                forces = max(forces, float(np.abs(samples[:, :3]).max()))
+                moments = max(moments, float(np.abs(samples[:, 3:6]).max()))
             a, b = (np.array(project.nodes[n].coords) for n in (member.start, member.end))
         else:
             samples = sample_member(project, result, name)
             xs, values = samples["x"], samples[kind]
+            forces = max(forces, float(np.abs(samples["axial"]).max()), float(np.abs(samples["shear"]).max()))
+            moments = max(moments, float(np.abs(samples["moment"]).max()))
             a, b = (np.array((project.nodes[n].x, project.nodes[n].y)) for n in (member.start, member.end))
         rows[name] = (a+xs[:, None]/np.linalg.norm(b-a)*(b-a), values)
-    return rows
+    coordinates = np.array([n.coords if spatial else (n.x, n.y) for n in project.nodes.values()] or [(0., 0.)])
+    extent = float(np.ptp(coordinates, axis=0).max())
+    return rows, noise_floor(kind, forces, moments, extent)
 
 
 class CanvasResults(QWidget):
@@ -58,7 +71,7 @@ class CanvasResults(QWidget):
         self.kind, self.dimension, self.inspected = None, None, None
         self.station = 0.
         self.solver = None
-        self.cache_key, self.cache = None, None
+        self.cache_key, self.cache, self.floor = None, None, 0.
         self.bounds = {}
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
@@ -213,18 +226,21 @@ class CanvasResults(QWidget):
     def data(self):
         key = (self.window.result.combination, self.kind)
         if key != self.cache_key:
-            self.cache = member_samples(self.window.project, self.window.result, self.kind)
+            self.cache, self.floor = sampled_rows(self.window.project, self.window.result, self.kind)
             self.cache_key = key
         return self.cache
 
     def colour_bound(self):
         if self.kind not in self.bounds:
             p, r = self.window.project, self.window.result
-            bound = 0.
+            bound = floor = 0.
             for name in r.solver.load_combos:
-                for _, values in member_samples(p, r.for_combination(name), self.kind).values():
+                rows, combination_floor = sampled_rows(p, r.for_combination(name), self.kind)
+                floor = max(floor, combination_floor)
+                for _, values in rows.values():
                     bound = max(bound, float(np.abs(values).max()))
-            self.bounds[self.kind] = bound
+            # Round-off on a true-zero component must not saturate the colour map.
+            self.bounds[self.kind] = bound if bound > floor else 0.
         return self.bounds[self.kind]
 
     def set_legend(self, low, high, unit, label):
@@ -276,6 +292,8 @@ class CanvasResults(QWidget):
         if r is not None and self.kind is not None:
             rows = self.data()
             peak = max((float(np.abs(v).max()) for _, v in rows.values()), default=0.)
+            if peak <= self.floor:
+                peak = 0.
             extent = max((float(np.ptp(np.array([(n.x, n.y) for n in p.nodes.values()]), axis=0).max())), 1.)
             factor = .15*extent*self.scale.value()/peak if peak else 0.
             colour = self.style.currentData() == "colour"
@@ -287,7 +305,8 @@ class CanvasResults(QWidget):
                     for a, b, value in signed_spans(points, values):
                         pen = QPen(signed_color(value, bound), 5)
                         pen.setCosmetic(True)
-                        pen.setStyle(Qt.PenStyle.DashLine if value < 0 else Qt.PenStyle.DotLine if value == 0 else Qt.PenStyle.SolidLine)
+                        zero = value == 0 or abs(value) <= self.floor
+                        pen.setStyle(Qt.PenStyle.DotLine if zero else Qt.PenStyle.DashLine if value < 0 else Qt.PenStyle.SolidLine)
                         item = view.scene().addLine(a[0], -a[1], b[0], -b[1], pen)
                         item.setData(0, ("canvas_result", self.kind))
                         item.setToolTip(f"{name}: signed span colour; use exact station probe for values")

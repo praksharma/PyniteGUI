@@ -13,7 +13,7 @@ snippets.
 You can build a single-bay portal frame (span **240 in**, height **144 in**) in three ways:
 
 ### Option A: Previewed Frame Generator (Fastest in GUI)
-1. Choose **Tools > Frame / Beam Generator…** (or open the **Geometry Tools** dock on the **Generate** tab).
+1. Choose **Tools > Beam / Frame Generator…** (or open the **Geometry Tools** dock on the **Generate** tab).
 2. Select **2D Portal / Multi-Storey Frame**.
 3. Enter **1 bay** at **240 in**, **1 storey** at **144 in**, and choose **Fixed** or **Pinned** base supports.
 4. Inspect the live schematic preview and click **Replace / Insert** to commit the generated frame as one undo step.
@@ -56,8 +56,8 @@ and [Transforms, generators and merging](../modeling/tools.md).
    (or drag a selection box), choose `W14x30` in the bulk **Properties** inspector, and click **Apply**.
 3. Open **Edit > Groups and Levels…** to save named selection groups (such as `Columns` for `M1, M3`
    and `Girder` for `M2`) and a named elevation level `Roof` at `Y = 144 in`.
-   - Note: If you later split a grouped member or use **Tools > Perpendicular Connection…** /
-     **Connect Member Midpoints…**, both resulting member segments automatically remain in `Columns` or `Girder`.
+   - Note: If you later split a grouped member or use **Edit > Perpendicular Connection…** /
+     **Edit > Connect Member Midpoints…**, both resulting member segments automatically remain in `Columns` or `Girder`.
 
 [![Saved groups and global-Y elevation levels](../assets/screenshots/groups-levels.png)](../assets/screenshots/groups-levels.png)
 
@@ -116,7 +116,7 @@ and [Automatic self-weight](../analysis/self-weight.md).
    - Switch the **Canvas** result selector from `Model` to `Moment Mz` or `Shear Fy`, and toggle
      **Signed colour map** to inspect force distributions directly on the main canvas.
 3. To compare second-order sway amplification under combined gravity and wind:
-   - Subdivide the columns into 4 equal segments via **Tools > Subdivide Members…** so intermediate
+   - Subdivide the columns into 4 equal segments via **Edit > Subdivide Selected Members…** so intermediate
      stations capture column curvature.
    - Choose **Edit > Analysis Method > P-Delta elastic** and press **F5** again.
 

@@ -11,14 +11,15 @@ from importlib.metadata import version
 from inspect import signature
 import hashlib
 import json
+import math
 from types import SimpleNamespace
 import uuid
 
 import numpy as np
 from scipy.linalg import eigvalsh
 from scipy.sparse import diags
-from scipy.sparse.linalg import eigsh
-from Pynite.Section import Section as EngineSection
+from scipy.sparse.linalg import ArpackNoConvergence,eigsh
+from Pynite.Section import Section as EngineSection,SteelSection as EngineSteelSection
 
 from .analysis import analyze,FrameSolver,model_signature
 from .equilibrium import check_equilibrium,FORCE_TOLERANCE,MOMENT_TOLERANCE,RELATIVE_TOLERANCE
@@ -102,6 +103,16 @@ class ElasticPushoverSection(EngineSection):
     def G(self,fx=0,my=0,mz=0):return np.zeros((6,1))
 
 
+class SignedSteelSection(EngineSteelSection):
+    """Exact signed yield-surface gradient for PyNite's even-power steel law."""
+    def G(self,fx,my,mz):
+        gradient=np.asarray(super().G(fx,my,mz),dtype=float).copy()
+        gradient[0,0]=math.copysign(gradient[0,0],fx) if gradient[0,0] and fx else 0.
+        gradient[4,0]=math.copysign(gradient[4,0],my) if gradient[4,0] and my else 0.
+        gradient[5,0]=math.copysign(gradient[5,0],mz) if gradient[5,0] and mz else 0.
+        return gradient
+
+
 class PushoverSolver(FrameSolver):
     def Km(self,combo_name='Combo 1',push_combo='Push',step_num=1,log=False,sparse=True):
         matrix=super().Km(combo_name,push_combo,step_num,log,sparse)
@@ -117,11 +128,23 @@ def check_tangent(model,reduction):
     if tangent.shape[0]==0:return
     cancellation=abs(R).T @ (abs(elastic)+abs(reduction.tocsr())) @ abs(R)
     limit=10*np.finfo(float).eps*elastic.shape[0]*max(1.,float(np.asarray(cancellation.sum(axis=1)).max()))
+    symmetric=(tangent+tangent.T)*.5
     if tangent.shape[0]<=600:
-        value=float(eigvalsh(((tangent+tangent.T)*.5).toarray(),subset_by_index=(0,0))[0])
+        value=float(eigvalsh(symmetric.toarray(),subset_by_index=(0,0))[0])
     else:
-        value=float(eigsh((tangent+tangent.T)*.5,k=1,which='SA',return_eigenvectors=False,tol=1e-9,
-            maxiter=max(1000,10*tangent.shape[0]),v0=np.random.default_rng(0).normal(size=tangent.shape[0]))[0])
+        options=dict(k=1,return_eigenvectors=False,tol=1e-9,
+            maxiter=max(1000,10*tangent.shape[0]),v0=np.random.default_rng(0).normal(size=tangent.shape[0]))
+        try:
+            try:
+                values=eigsh(symmetric,sigma=-max(1e-8,100*limit),which='LM',**options)
+            except RuntimeError:
+                values=eigsh(symmetric,which='SA',**options)
+        except ArpackNoConvergence as error:
+            if error.eigenvalues is not None and np.any(error.eigenvalues<=limit):
+                values=error.eigenvalues
+            else:
+                raise StopPushover('not_converged','Plastic tangent stability check did not converge; no further load increments were accepted.') from error
+        value=float(np.min(values))
     if value<=limit:raise StopPushover('limit_state','Nonpositive or unresolved plastic tangent: a mechanism/limit state prevents further load increments.')
 
 
@@ -164,8 +187,7 @@ def prepare_model(project,settings,phase):
     for name,material in project.materials.items():model.materials[name].fy=material.fy
     for name,section in project.sections.items():
         if section.steel_material is not None:
-            del model.sections[name]
-            model.add_steel_section(name,section.A,section.Iy,section.Iz,section.J,section.Zy,section.Zz,section.steel_material)
+            model.sections[name]=SignedSteelSection(model,name,section.A,section.Iy,section.Iz,section.J,section.Zy,section.Zz,section.steel_material)
         else:model.sections[name]=ElasticPushoverSection(model,name,section.A,section.Iy,section.Iz,section.J)
     for name,member in project.members.items():
         model.members[name].section=model.sections[member.section]
