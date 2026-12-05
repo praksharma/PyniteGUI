@@ -2,6 +2,37 @@
 
 ## Unreleased
 
+- Add **Curved Shell Analysis (Experimental)** workspace (`shell_model.py`,
+  `shell_inspection.py`, `official_shell.py`, `shell_workspace.py`,
+  `shell_inspection_dialog.py`) and adapt the eighteenth official PyNite
+  example (`Examples/Circular Bin with Conical Hopper.py` as
+  `official_circular_bin`, 2,610 Quads / 2,646 merged nodes / 54 pinned
+  springline supports / `1.4F` hydrostatic load):
+  - Supports all six curved PyNite mesh generators (`cylinder`,
+    `cylinder_ring`, `frustum`, `annulus`, `annulus_ring`,
+    `annulus_transition`) plus composite `bin_hopper`, `MAX_SHELL_ELEMENTS = 6,000`,
+    `O(N)` spatial-bucket duplicate-node merging, cached `ke/T/Ke` + `splu`
+    factorization, geometry-owned ring supports (`Free`, `Pinned`, `Clamped`,
+    `Radial roller`, `Axial roller`), axisymmetric `uniform` / `hydrostatic` /
+    `linear_axial` pressure cases, vertical-only (`axis == "Y"`) self-weight,
+    signed/zero combinations, strict unrelaxed six-component global equilibrium
+    (rejecting asymmetric weak-drilling imbalance), withheld raw `Quad3D`
+    transverse shear (`QUAD_SHEAR_LIMITATION`), `.pyniteshell` v1 persistence,
+    3D contour + 2D meridional profile plots, modeless `(xi, eta)` natural-coordinate
+    probes, formula-safe CSV exports, **Tools > Curved Shell Analysis (Experimental)…**,
+    **MeshWorkspace > Analyze curved shell**, **File > Examples > Curved Shells
+    (Experimental)** / `ExampleBrowser` integration (`official_circular_bin`,
+    `shell_barlow_cylinder`, `shell_annular_plate`), analytical Barlow / Roark /
+    frustum benchmarks, and `docs/tutorials/curved-shells-and-circular-bin.md`.
+
+- Fix fine-mesh settlement-only zero-factor combination global equilibrium
+  failures (`inclined_supports.py`): compute frame sub-member internal forces
+  from deformational local motion (`ElementForces`, eliminating rigid-body
+  cancellation noise in global `K @ D`) paired with two-step iterative
+  displacement refinement (`refine_displacement`) and tightened per-element
+  free-equilibrium / P-Delta convergence bounds without relaxing `equilibrium.py`
+  tolerances.
+
 - Fix 51 verified defects across solvers, plates/shear walls, Qt UI/3D viewport,
   MCP automation, and documentation:
   - **Solvers:** signed yield-surface gradient `SignedSteelSection.G` in steel
