@@ -19,6 +19,7 @@ SECTION_PAGES = {
     "Experimental Surface Meshing": ("surfaces/meshing.md", "Surface Mesh Generators"),
     "Surfaces in the Main 3D Model": ("surfaces/main-model.md", "Slab Placement and Main-Model Surfaces"),
     "Experimental Rectangular Plates": ("surfaces/plates.md", "Rectangular Plate Analysis"),
+    "Experimental Curved Shells": ("surfaces/shells.md", "Curved Shell Analysis"),
     "Optional MCP Automation": ("automation/mcp.md", "Optional MCP Server"),
     "Optional Live Recalculation": ("analysis/live.md", "Live Recalculation"),
     "Platform Checks": ("start/platforms.md", "Platform Validation"),

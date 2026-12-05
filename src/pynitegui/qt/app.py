@@ -724,6 +724,12 @@ class MainWindow(QMainWindow):
             action = self.action(label, lambda checked=False, key=key: self.example(key))
             action.setData(key)
             plate_menu.addAction(action)
+        from .official_shell import SHELL_CATEGORY, SHELL_EXAMPLES
+        shell_menu = self.examples_menu.addMenu(SHELL_CATEGORY)
+        for key, label in SHELL_EXAMPLES.items():
+            action = self.action(label, lambda checked=False, key=key: self.example(key))
+            action.setData(key)
+            shell_menu.addAction(action)
         file_menu.addSeparator()
         file_menu.addAction(self.action("Exit", self.close, "Ctrl+Q"))
         edit_menu = self.menuBar().addMenu("&Edit")
@@ -760,6 +766,7 @@ class MainWindow(QMainWindow):
         tools_menu.addAction(self.action("Beam / Frame Generator...", lambda: open_geometry_tool(self, 1)))
         tools_menu.addAction(self.action("Surface Meshing (Experimental)...", lambda: self.show_mesh_workspace()))
         tools_menu.addAction(self.action("Rectangular Plate (Experimental)...", self.show_plate_workspace))
+        tools_menu.addAction(self.action("Curved Shell Analysis (Experimental)...", lambda: self.show_shell_workspace()))
         tools_menu.addAction(self.action("Joint Springs...",self.manage_joint_springs))
         tools_menu.addAction(self.action("Vibration Modes...", self.show_modal_workspace))
         tools_menu.addAction(self.action("Steel Pushover...", self.show_pushover_workspace))
@@ -1944,6 +1951,7 @@ class MainWindow(QMainWindow):
 
     def example(self, key="simple_beam"):
         from .official_plate import PLATE_EXAMPLES, example_definition
+        from .official_shell import SHELL_EXAMPLES, shell_example_definition
         if self.mcp_mode:
             return
         if key in PLATE_EXAMPLES:
@@ -1952,6 +1960,12 @@ class MainWindow(QMainWindow):
             dialog.setWindowTitle(PLATE_EXAMPLES[key] + " (Experimental)")
             dialog.exec()
             dialog.deleteLater()
+            return
+        if key in SHELL_EXAMPLES:
+            self.show_shell_workspace(
+                shell_example_definition(key, unit_system=self.project.unit_system),
+                title=SHELL_EXAMPLES[key] + " (Experimental)",
+            )
             return
         if not self.confirm_discard():
             return
@@ -2004,6 +2018,18 @@ class MainWindow(QMainWindow):
     def show_plate_workspace(self):
         from .plate_workspace import PlateWorkspace
         dialog = PlateWorkspace(self, self.project.unit_system)
+        dialog.exec()
+        dialog.deleteLater()
+
+    def show_shell_workspace(self, definition=None, title=None):
+        if self.mcp_mode:
+            return
+        if isinstance(definition, bool):
+            definition = None
+        from .shell_workspace import ShellWorkspace
+        dialog = ShellWorkspace(self, self.project.unit_system, definition)
+        if title:
+            dialog.setWindowTitle(title)
         dialog.exec()
         dialog.deleteLater()
 

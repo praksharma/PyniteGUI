@@ -117,6 +117,19 @@ class DocsTests(unittest.TestCase):
         self.assertIn('plate v6', guide)
         self.assertIn('`joint_springs`', guide)
         self.assertIn('"iterative"', guide)
+        self.assertIn('surfaces/shells.md', pages)
+        self.assertIn('pynitegui-curved-shell', guide)
+        self.assertIn('MAX_SHELL_ELEMENTS = 6,000', guide)
+        self.assertIn('QUAD_SHEAR_LIMITATION', guide)
+        self.assertIn('eighteen are adapted; two', guide)
+        self.assertNotIn('| Circular Bin with Conical Hopper |', guide)
+        shell_tutorial = (ROOT/'docs/tutorials/curved-shells-and-circular-bin.md').read_text(encoding='utf-8')
+        for marker in ('official_circular_bin', 'shell_barlow_cylinder', 'shell_annular_plate', 'transfer_curved_mesh', 'QUAD_SHEAR_LIMITATION'):
+            self.assertIn(marker, shell_tutorial)
+        todo = (ROOT/'TODO.md').read_text(encoding='utf-8')
+        self.assertIn('[x] [Circular Bin with Conical Hopper.py]', todo)
+        self.assertIn('Eighteen official adaptations are now available.', todo)
+        self.assertIn('Remaining two scripts are unchecked:', todo)
 
 
 if __name__ == '__main__':

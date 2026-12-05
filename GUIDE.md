@@ -165,13 +165,16 @@ behaviours are regression-tested for every generator, both available families an
 all axes. The source engine and user definitions are not modified.
 
 **Analyze rectangular plate** transfers Rectangle recipes into the separate
-plate workspace below. Curved/annular meshes currently offer geometry, recipes
-and export only: boundary conditions, surface-normal pressure, membrane/shell
-analysis and curved result recovery need separate benchmarks. The planar pilot's
-in-plane restraints must not be applied to curved shells. Shear-wall and mat
-foundation workflows are specialized model builders, not additional mesh choices
-in this catalog, and remain pending. Rectangular Quad meshes can now participate
-in the experimental coupled main-model workflow below; atomic MCP surface edits
+plate workspace below (which also supports mat foundations on Winkler springs
+and in-plane shear walls). **Analyze curved shell** transfers any
+non-rectangular Quad recipe (`annulus`, `annulus_ring`, `annulus_transition`,
+`cylinder`, `cylinder_ring`, or `frustum`) into the separate
+[Experimental Curved Shells](GUIDE.md#experimental-curved-shells) workspace
+below; `Rect` cylinder meshes must be switched to `Quad` first. The planar
+plate pilot's in-plane restraints are never applied to curved shells, and
+asymmetric lateral curved-shell loading remains excluded because of `Quad3D`'s
+weak drilling approximation. Rectangular Quad meshes can also participate in
+the experimental coupled main-model workflow below; atomic MCP surface edits
 are supported through the main project server.
 
 ### Surfaces in the Main 3D Model
@@ -1084,6 +1087,187 @@ The optional browser check uses an installed Playwright (`PLAYWRIGHT_MODULE` can
 point to it) and writes screenshots under `/tmp/pynite-mesh-qa`. It checks real
 generator geometry, nonblank desktop pixels, fit/orbit and bounded rebuilds.
 
+### Experimental Curved Shells
+
+Post-1.0.0rc4 development adds **Tools > Curved Shell Analysis (Experimental)…**
+(`ShellWorkspace`). It is a separate, modal axisymmetric `Quad3D` curved-shell
+workspace — preserving the main frame project and its unsaved work — also
+reachable from **Tools > Surface Meshing (Experimental)** via **Analyze curved
+shell** (`transfer_curved_mesh`) and from **File > Examples > Curved Shells
+(Experimental)** or **File > Browse Examples**. No additional dependencies are
+required beyond the standard desktop runtime.
+
+| Shape (`key`) | Shape parameters | Geometry-owned rings | Local `+z` normal |
+| --- | --- | --- | --- |
+| **Cylinder** (`cylinder`) | `radius`, `height`, `num_elements` (`0` = auto) | `Bottom`, `Top` | Radially outward (`+r_out`) |
+| **Cylinder ring** (`cylinder_ring`) | `radius`, `height`, `num_elements` | `Bottom`, `Top` | Radially outward (`+r_out`) |
+| **Conical frustum** (`frustum`) | `large_radius`, `small_radius`, `height` | `Top rim`, `Bottom rim` | Radially outward and `-axis` |
+| **Annulus** (`annulus`) | `outer_radius`, `inner_radius` | `Outer rim`, `Inner rim` | `-axis` |
+| **Annular ring** (`annulus_ring`) | `outer_radius`, `inner_radius`, `num_quads` | `Outer rim`, `Inner rim` | `-axis` |
+| **Annular transition ring** (`annulus_transition`) | `outer_radius`, `inner_radius`, `num_inner_quads` (`4 × count` Quads) | `Outer rim`, `Inner rim` | `-axis` |
+| **Circular bin with conical hopper** (`bin_hopper`) | `radius`, `hopper_radius`, `shell_height`, `hopper_height` | `Springline`, `Top rim`, `Hopper outlet` | Outward on both cylinder and hopper (`-axis` component on hopper) |
+
+**Mesh generation, element budget and local normals:**
+
+- The curved-shell solver enforces its own dedicated budget of **`MAX_SHELL_ELEMENTS = 6,000`**
+  `Quad3D` elements (validated before allocation via `estimate_shell_elements`),
+  while the surface-catalog preview retains `MAX_MESH_ELEMENTS = 1,600`.
+- Composite `bin_hopper` shells match the cylinder's circumferential divisions to
+  the frustum's outer rim (`num_quads_outer`) and merge duplicate springline
+  nodes with an `O(N)` spatial-bucket merge (`tolerance = 1e-7 × max(1, radius,
+  shell_height, hopper_height)`), matching `FEModel3D.merge_duplicate_nodes`
+  without quadratic runtime. All meshes generate at zero, translate to `origin`
+  afterward, preserve `kx_mod`/`ky_mod` on every element, and pass
+  `shell_quality()` (finite coordinates, edge lengths `>= 1e-8 in`, edge ratios
+  `<= 20`, planar faces within `1e-7 × span`, and strictly positive 2 × 2
+  Gauss-point Jacobians).
+- Local element normals (`quad.T()[2, :3]`, consistent across revolution axes
+  `X`, `Y`, `Z`): `Cylinder`/`Cylinder ring` (`s in [0, +H]`) point radially
+  outward with `x_local = -e_circ`, `y_local = -e_axis`; `Conical frustum`
+  (`s in [-H, 0]`, large rim at `0`, small rim at `-H`) points radially outward
+  and `-axis` with `x_local = -e_circ`, `y_local` down the slant toward `-axis`;
+  `Annulus`/`Annular ring`/`Annular transition ring` (`s = 0`) point along
+  `-axis` with `x_local = -e_circ`, `y_local = -r_out`. On `bin_hopper`, positive
+  pressure pushes outward on both the cylindrical wall and conical hopper (and
+  downward on the sloping hopper wall).
+
+**Geometry-owned ring supports:**
+
+Supports belong to named geometric rings (never generated node IDs) and are
+reapplied cleanly whenever the mesh is refined. Every ring chooses from five
+boundary conditions (`RING_SUPPORT_TYPES`):
+
+- **Free:** all 6 DOFs unrestrained (`DX, DY, DZ, RX, RY, RZ` free).
+- **Pinned:** all 3 translations fixed (`DX = DY = DZ = 0`); rotations free.
+- **Clamped:** all 6 DOFs fixed (`DX = DY = DZ = RX = RY = RZ = 0`).
+- **Radial roller:** axial (`u_s = 0`) and circumferential (`u_theta = 0`)
+  translations fixed; radial expansion (`u_r`) and rotations free. Enforced
+  through an exact sparse orthonormal nodal basis so even odd circumferential
+  divisions work without axis-aligned nodes.
+- **Axial roller:** transverse-plane translations (`u_r = u_theta = 0`) fixed;
+  axial translation (`u_s`) and rotations free.
+
+Rigid-body restraint rank (`< 6`) is checked before solving; weak drilling
+rotation never substitutes for physical supports.
+
+**Axisymmetric loading, vertical self-weight and combinations:**
+
+- Define up to **32** named pressure cases (`PRESSURE_KINDS`):
+  - **`uniform`:** constant normal pressure along `+local z`.
+  - **`hydrostatic`:** normal pressure `fluid_density × (fill_level - s)` along
+    the revolution axis, with boolean `clip_zero` (`True` clips negative head
+    above `fill_level` to `0`; `False` keeps signed linear pressure).
+  - **`linear_axial`:** linear pressure from `start_pressure` at `s_min` to
+    `end_pressure` at `s_max` (requires axial shell height; rejected for flat
+    annuli).
+- The primary `load_case` and `load_factor` define the built-in **`Shell`**
+  combination; up to **31** additional named combinations (32 total) support
+  signed and zero case factors. Renaming a pressure case propagates cleanly to
+  `load_case`, `combinations`, and `self_weight_case`.
+- **Self-weight:** optional global `-Y` gravity (`self_weight_case`, positive
+  `self_weight_factor`) is permitted **only when `axis == "Y"`**, applying
+  `-rho × thickness × self_weight_factor` split consistently into normal element
+  pressure and corner-area-weighted tangential nodal forces. Non-vertical axes
+  (`X` or `Z`) reject self-weight because transverse gravity introduces
+  asymmetric weak-drilling imbalance.
+- Materials are strictly elastic with derived `G = E / [2(1 + nu)]`; independent
+  `shear_modulus` (`G`) and steel yield strength `fy` are rejected.
+
+**Analysis, visualization, inspection and `.pyniteshell` persistence:**
+
+- **Analyze** runs in a cancellable isolated process (`shell_analysis_child`),
+  caching element stiffness/recovery operators and solving with sparse LU
+  (`splu`) and precomputed unit-pressure fixed-end reactions (`FER`). Switching
+  solved combinations via `select_shell_combination` requires no re-solve.
+- View results in **3D Shell Contour** (with deformed overlay) or **2D
+  Meridional Profile** (`meridional_profile`, plotting `u_r`, `u_s`, `u_mag`,
+  `Mx`, `My`, `Mxy`, `Sx`, `Sy`, `Txy`, or `pressure` versus axial coordinate
+  `s` grouped by shell part).
+- Modeless **Inspect Results…** (`ShellInspector`) evaluates bilinear
+  natural-coordinate probes $(\xi, \eta) \in [-1, 1]^2$ directly from the
+  compact 4-corner snapshot (global `XYZ`, radius `r`, axial `s`, local unit
+  axes, `Mx/My/Mxy`, `Sx/Sy/Txy`, applied and target pressure, and the withheld
+  shear note), provides a sortable element-centre table, and writes
+  provenance-stamped CSV via `write_shell_probes_csv` and
+  `write_shell_nodes_csv`.
+- Save/Open uses strict **`.pyniteshell` v1** JSON (`format: "pynitegui-curved-shell"`,
+  `version: 1`, `units: "in-kip"`). Display-unit switches (`imperial`, `si`,
+  `si_mm`, `imperial_ft`) and unit undo/redo retain the active solved snapshot;
+  engineering edits clear stale results and inspection panels.
+
+**Engineering scope and limitations:**
+
+- **Strict unrelaxed six-component equilibrium gate:** every solved combination
+  must pass independent 6-component global force and moment balance about
+  `origin` (`FORCE_TOLERANCE = 1e-8 kip`, `MOMENT_TOLERANCE = 1e-6 kip-in`,
+  `RELATIVE_TOLERANCE = 1e-7`). One failed combination rejects the entire
+  snapshot.
+- **Axisymmetric scope (PyNite `Quad3D` weak drilling stiffness):** PyNite's
+  `Quad3D.ke_b()` places a grounded diagonal weak-drilling spring
+  (`ke_rz = min_rot_diag / 1000`) at each corner's local `rz`. Under axisymmetric
+  pressure, flat-annulus normal loading, and vertical (`axis == "Y"`)
+  self-weight, `rz_local = 0` by symmetry and equilibrium closes to `< 1e-9`.
+  Under asymmetric lateral loading (such as `cos(theta)` wind or lateral top
+  shear) or horizontal-cylinder `-Y` self-weight, global beam-bending rotations
+  align with side-wall element normals (`rz_local != 0`), leaking moment to
+  ground proportional to element count (`O(N)` — worsening under mesh
+  refinement). Brecon keeps the equilibrium gate unrelaxed, restricts curved
+  shells to axisymmetric loading and vertical self-weight, and regression-tests
+  rejection of asymmetric wind drilling imbalance.
+- **Withheld raw Quad shear and separate resultants:** raw `Quad3D` transverse
+  shear `Qx/Qy` remains withheld (`shears = None`, UI item disabled with
+  `QUAD_SHEAR_LIMITATION`) because PyNite's raw Quad shear fails the independent
+  thin-plate Navier refinement benchmark. Bending moments (`Mx/My/Mxy`,
+  force-length per unit length) and membrane stresses (`Sx/Sy/Txy`, tension
+  positive) are reported separately; combined shell face stresses, geometric or
+  material nonlinearity, main-model curved-shell coupling, and MCP shell
+  automation remain outside this workspace.
+
+**Official Circular Bin (#18/20) and analytical benchmarks:**
+
+- **Official PyNite - Circular Bin with Conical Hopper** (`official_circular_bin`):
+  adapts `Examples/Circular Bin with Conical Hopper.py` (`7.5 ft` = `90 in`
+  cylinder radius, `1.5 ft` = `18 in` hopper outlet radius, `20 ft` = `240 in`
+  shell height, `10 ft` = `120 in` hopper height, `0.25 in` steel with
+  `E = 29,000 ksi`, `nu = 0.3`, `rho = 490 pcf`, `6 in` = `0.5 ft` mesh size).
+  Topology: **`2,610` Quads** (`450` Frustum + `2,160` Cylinder), **`2,646`
+  merged nodes**, **`54` pinned springline supports** at `Y = 0`. Under
+  **`1.4F`** hydrostatic water pressure (`62.4 pcf × (20 ft - Y)`):
+  - Peak displacement `|u|max = 0.0160382 in` (outward `u_r max = 0.0137117 in`).
+  - Vertical reaction sum `Sum RxnFY = +353.398 kip` (matching exact continuous
+    open-bottom fluid weight `+354.040 kip` within `-0.181%` chord
+    discretization).
+  - Outward springline radial reaction sum `+157.414 kip` (`+2.915 kip/node`).
+  - Cylinder hoop stress `Sx` up to `4.236 ksi` (frustum `Sx` `1.718–5.131 ksi`,
+    `Sy` `0.232–2.840 ksi`).
+  - Displacements and reactions match the pinned upstream `ft-lb` script to
+    `< 1e-12 in` and `< 1e-10 kip` (`Quad3D.Cm()` derives `G` internally, so
+    upstream `G = 11,200 ksi` vs derived `11,153.85 ksi` has zero effect).
+- **Curved Shell - Pressurized Barlow Cylinder** (`shell_barlow_cylinder`):
+  `R = 60 in`, `H = 120 in`, `t = 0.5 in`, `E = 29,000 ksi`, `nu = 0.3`, `32`
+  circumferential Quads, `Radial roller` bottom support, `p = 0.01 ksi` internal
+  pressure. Closed-form Barlow membrane solution `Sx = pR/t = 1.2000 ksi` (FE
+  `1.1942 ksi`, `-0.48%` chord) and `u_r = pR^2/(Et) = 0.0024828 in` (FE
+  `0.0024708 in`, `-0.48%`), axial stress `Sy ~ 0 ksi`, converging at `O(h^2)`
+  across `16 / 32 / 64` divisions (`-1.92% / -0.48% / -0.12%`).
+- **Curved Shell - Clamped Annular Plate** (`shell_annular_plate`): `a = 60 in`,
+  `b = 20 in`, `t = 1.0 in`, `E = 3,600 ksi`, `nu = 0.3`, `5 in` mesh (`200`
+  Quads), `Clamped` outer rim and `Free` inner rim under `q = 0.001 ksi` normal
+  pressure. Roark/Timoshenko closed-form inner-rim deflection `w(b) = 0.466455 in`
+  (FE `0.469536 in`, `+0.66%`; refines to `+0.31%` at `3 in` mesh), vertical
+  reaction sum `+9.9476 kip` (continuous `+10.0531 kip`, `-1.05%`).
+- **Conical frustum refinement:** uniform pressure on a pinned-top frustum
+  (`R2 = 60 in`, `R1 = 20 in`, `H = 60 in`, `t = 0.25 in`) converges monotonically
+  at `12 / 6 / 4 in` mesh sizes to the analytical vertical resultant and
+  mid-frustum meridional/hoop membrane stresses below `1%`.
+
+Curved-shell test commands:
+
+```sh
+uv run --locked python -B scripts/test.py surfaces
+uv run --locked python -B -m unittest -v tests/test_shell_model.py tests/test_official_shell.py tests/test_qt_shell_workspace.py
+```
+
 ### Optional MCP Automation
 
 MCP `settings/set` accepts `analysis_method: "linear" | "p_delta" | "iterative"`
@@ -1649,8 +1833,10 @@ Current spatial scope includes linear elastic frames/trusses and opt-in
 experimental rectangular Quad slabs, plus P-Delta elastic analysis of frame-only
 models. Spatial translational/rotational releases are limited to linear frame-only models.
 Separate Vibration Modes and first-order Steel Pushover workspaces cover their
-stated frame-only scope. General curved-shell analysis, solids and RC plasticity
-remain unimplemented.
+stated frame-only scope. Main-model curved-shell coupling, asymmetric
+curved-shell analysis, solids and RC plasticity remain unimplemented
+(standalone axisymmetric curved-shell analysis is available under
+[Experimental Curved Shells](GUIDE.md#experimental-curved-shells)).
 Coupled slabs use solver-only frame segmentation at mesh nodes;
 user-defined frame intersections still require explicit shared endpoints.
 Multi-selection supports bulk assignments and
@@ -2036,13 +2222,30 @@ for an editable copy. Its clamped/thick geometry is outside recovered-shear scop
 also available in this category; its illustrated loading/bending walkthrough is
 in the rectangular plate section above.
 
-The official catalog audit covers all 20 scripts: seventeen are adapted; three
+- **Curved Shells (Experimental) > Official PyNite - Circular Bin with Conical
+  Hopper** (`official_circular_bin`) adapts `Circular Bin with Conical Hopper.py`
+  at the same pinned source revision. It opens the separate curved-shell
+  workspace (`Tools > Curved Shell Analysis (Experimental)…`), preserving the
+  main frame project and unsaved inputs, and saves to `.pyniteshell` v1.
+  The 15 ft diameter steel bin (20 ft cylinder + 10 ft conical hopper to a 3 ft
+  outlet, 0.25 in thickness, `E = 29,000 ksi`, `nu = 0.3`, `6 in` Quad mesh ->
+  `2,610` Quads and `2,646` merged nodes, `54` pinned springline supports at
+  `Y = 0`) carries **`1.4F`** hydrostatic water pressure (`62.4 pcf × (20 - Y)`),
+  giving `|u|max = 0.0160382 in`, `Sum RxnFY = +353.398 kip` (continuous
+  open-bottom resultant `+354.040 kip`, `-0.181%` chord discretization), outward
+  springline radial reaction `+157.414 kip`, and exact upstream parity. Two
+  closed-form analytical benchmarks — **Curved Shell - Pressurized Barlow
+  Cylinder** (`shell_barlow_cylinder`) and **Curved Shell - Clamped Annular
+  Plate** (`shell_annular_plate`) — live in the same submenu and in Browse
+  Examples. See [Experimental Curved Shells](GUIDE.md#experimental-curved-shells)
+  for full benchmark tables and axisymmetric scope limits.
+
+The official catalog audit covers all 20 scripts: eighteen are adapted; two
 still depend on capabilities outside the current app. No substitute model is
 presented as a completed official adaptation.
 
 | Remaining official example | Required capability before adaptation |
 | --- | --- |
-| Circular Bin with Conical Hopper | Curved-shell assembly, merged interfaces, varying pressure and shell support/results. |
 | Moment Frame - Pushover / Pushover Analysis | Combined P-Delta/plastic validation: both pinned scripts request P_Delta=True. The separate first-order steel workflow does not preserve that source assumption. |
 
 **3D Frames > Official PyNite - Space Frame with Nodal Loads 1 / 2** now
@@ -4883,8 +5086,16 @@ Standalone `.pyniteplate` **v5** adds Winkler soil subgrade springs
 (`subgrade_modulus`, `subgrade_mode`) and concentrated transverse `point_loads`;
 **v6** adds in-plane shear-wall fields (`analysis_mode`, `wall_supports`,
 `wall_stories`, `wall_loads`), migrating v1–v5 files cleanly without breaking
-existing v5 mat-foundation files. New saves use planar v35, spatial v42 and
-plate v6; standalone plate/mesh definitions omit steel properties.
+existing v5 mat-foundation files. Standalone `.pyniteshell` **v1**
+(`format: "pynitegui-curved-shell"`, `version: 1`, `units: "in-kip"`) stores
+canonical inch-kip curved-shell definitions (`shape`, `parameters`, `mesh_size`,
+`thickness`, elastic `material` with strict keys `{name, E, nu, rho, preset}`,
+`kx_mod`, `ky_mod`, `origin`, `axis`, `mesh_name`, `unit_system`, ring
+`supports`, `load_case`, `load_factor`, `pressure_cases`, `combinations`,
+`self_weight_case`, `self_weight_factor`), rejecting duplicate keys, extra
+fields, independent `shear_modulus`, steel `fy`, and unsupported versions. New
+saves use planar v35, spatial v42, plate v6, mesh v1 and shell v1; standalone
+plate/mesh/shell definitions omit steel plastic properties and independent `G`.
 
 Spatial files retain XYZ, all six restraints/springs, and roll. Unknown/future
 versions are rejected rather than guessed. Node and member identifiers must be

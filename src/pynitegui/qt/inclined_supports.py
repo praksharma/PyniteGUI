@@ -102,6 +102,120 @@ def factor_stiffness(K, basis, labels, translations, length, indefinite=False):
     return transform, splu(normalized.tocsc()), scale
 
 
+class ElementForces:
+    """Assembled matrix products without rigid-body cancellation.
+
+    For a fine frame mesh, the global product K @ D adds nodal terms of order
+    |K||D| (1e7 kip for a 205-node beam settling 0.1 in) to recover reactions
+    of order 1e-1 kip or exactly zero. That loses about eight digits before any
+    equilibrium check. Each frame sub-member is instead evaluated from its
+    deformational local motion: node-i rigid translation and rotation are
+    removed before ke is applied. They lie exactly in ke's nullspace, also for
+    condensed end releases, so the forces are mathematically identical to
+    K @ D. All other assembled terms (support and joint springs, shells,
+    unused-rotation gauges, geometric stiffness) are kept as the remainder
+    matrix minus the frame blocks.
+    """
+
+    def __init__(self, model, combination, matrix):
+        rows, columns, data, index, rotations, local, lengths = [], [], [], [], [], [], []
+        for physical in model.members.values():
+            if not physical.active[combination]:
+                continue
+            for sub in physical.sub_members.values():
+                dofs = np.r_[6*sub.i_node.ID+np.arange(6), 6*sub.j_node.ID+np.arange(6)]
+                T = np.asarray(sub.T(), dtype=float)
+                global_block = np.asarray(sub.Ke(), dtype=float)
+                rows.append(np.repeat(dofs, 12))
+                columns.append(np.tile(dofs, 12))
+                data.append(global_block.ravel())
+                index.append(dofs)
+                rotations.append(T[:3, :3])
+                local.append(np.asarray(sub.ke(), dtype=float))
+                lengths.append(float(sub.L()))
+        size = matrix.shape[0]
+        self.frames = None
+        if index:
+            self.frames = coo_matrix((np.concatenate(data), (np.concatenate(rows), np.concatenate(columns))),
+                                     shape=matrix.shape).tocsr()
+            self.index, self.rotations = np.array(index), np.array(rotations)
+            self.local, self.lengths = np.array(local), np.array(lengths)
+        else:
+            self.index = np.empty((0, 12), dtype=int)
+            self.rotations, self.local, self.lengths = np.empty((0, 3, 3)), np.empty((0, 12, 12)), np.empty(0)
+        self.size = size
+        self._set_remainder(matrix)
+
+    def _set_remainder(self, matrix, extra=None):
+        matrix = matrix.tocsr()
+        self.remainder = matrix if self.frames is None else (matrix-self.frames).tocsr()
+        self.remainder.eliminate_zeros()
+        if extra is not None:
+            # Added after the subtraction, so pure-frame entries stay exact.
+            self.remainder = (self.remainder+extra.tocsr()).tocsr()
+
+    def rebased(self, matrix, extra=None):
+        """Same frame blocks, another assembled matrix (plus e.g. geometric stiffness)."""
+        from copy import copy
+        other = copy(self)
+        other._set_remainder(matrix, extra)
+        return other
+
+    def __call__(self, displacement):
+        """Return (K @ D, |ke||D_def| magnitude, |ke||D| rounding scale).
+
+        The rounding scale bounds the float64 error of forming deformations
+        from stored motions (a few ulps of |D| times the element stiffness).
+        """
+        d = np.asarray(displacement, dtype=float).reshape(-1)
+        force = np.asarray(self.remainder @ d).ravel()
+        bound = np.asarray(abs(self.remainder) @ abs(d)).ravel()
+        rounding = np.zeros_like(force)
+        if len(self.index):
+            e = d[self.index]
+            R = self.rotations
+            def to_local(vector):
+                return np.einsum("eij,ej->ei", R, vector)
+            relative = to_local(e[:, 6:9]-e[:, 0:3])
+            start = to_local(e[:, 3:6])
+            deformation = np.zeros_like(e)
+            deformation[:, 6] = relative[:, 0]
+            deformation[:, 7] = relative[:, 1]-self.lengths*start[:, 2]
+            deformation[:, 8] = relative[:, 2]+self.lengths*start[:, 1]
+            deformation[:, 9:12] = to_local(e[:, 9:12]-e[:, 3:6])
+            motion = np.concatenate([np.einsum("eij,ej->ei", abs(R), abs(e[:, 3*k:3*k+3])) for k in range(4)], axis=1)
+            motion[:, 7:9] += self.lengths[:, None]*motion[:, 3:6][:, [2, 1]]
+            local = np.einsum("eij,ej->ei", self.local, deformation)
+            size = np.einsum("eij,ej->ei", abs(self.local), abs(deformation))
+            ulp = np.einsum("eij,ej->ei", abs(self.local), motion)
+            to_global = lambda vector, matrix: np.einsum("eji,ej->ei", matrix, vector)
+            for block in range(4):
+                part = slice(3*block, 3*block+3)
+                np.add.at(force, self.index[:, part], to_global(local[:, part], R))
+                np.add.at(bound, self.index[:, part], to_global(size[:, part], abs(R)))
+                np.add.at(rounding, self.index[:, part], to_global(ulp[:, part], abs(R)))
+        return force, bound, rounding
+
+
+def refine_displacement(forces, transform, factor, scale, force, fixed_end, displacement, steps=2):
+    """Iterative refinement of the free coordinates with cancellation-free residuals.
+
+    A single LU solve of the normalized reduced stiffness (condition 1e9 on a
+    205-node beam) leaves forward errors of about 1e-9 in. Refining against
+    K @ D does not help: that residual is itself rounded at eps|K||D|. The
+    deformational residual is not, so two corrections reach roundoff in D.
+    """
+    if factor is None:
+        return displacement
+    load = np.asarray(force-fixed_end).ravel()
+    for _ in range(steps):
+        residual = np.asarray(transform.T @ (load-forces(displacement)[0])).ravel()
+        displacement = displacement+np.asarray(transform @ (scale*factor.solve(scale*residual))).reshape(-1, 1)
+        if not np.isfinite(displacement).all():
+            break
+    return displacement
+
+
 def store_displacements(model, combination, displacement):
     model._D[combination] = displacement
     for node in model.nodes.values():
@@ -138,6 +252,9 @@ def solve_inclined(model, project, phase):
         physical = FEModel3D.Ke(model, combination, check_stability=False, sparse=True).tocsr()
         force, fixed_end = model.P(combination), model.FER(combination)
         stiffness, actual = elastic, physical
+        geometric = None
+        # Frame blocks do not depend on the motion; build them once per combination.
+        solve_forces = ElementForces(model, combination, elastic)
         for step in range(31 if second_order else 1):
             if second_order and step:
                 phase(f"P-Delta | {combination}: solving second-order response ({constraint_kind} supports, update {step}/30)")
@@ -152,6 +269,10 @@ def solve_inclined(model, project, phase):
             displacement = lift+np.asarray(transform @ q).reshape(-1, 1)
             if not np.isfinite(displacement).all():
                 raise ValueError(f"Nonfinite support-constraint displacement in {combination}.")
+            frames = solve_forces if geometric is None else solve_forces.rebased(elastic, geometric)
+            displacement = refine_displacement(frames, transform, factor, scale, force, fixed_end, displacement)
+            if not np.isfinite(displacement).all():
+                raise ValueError(f"Nonfinite support-constraint displacement in {combination}.")
             store_displacements(model, combination, displacement)
             if second_order:
                 # PyNite first preloads elastically, then adds geometric stiffness.
@@ -164,11 +285,18 @@ def solve_inclined(model, project, phase):
                 if step == 0:
                     continue
             try:
-                records = recover_reactions(model, project, combination, actual, force, fixed_end, displacement)
+                physical_forces = solve_forces.rebased(physical, geometric)
+                records = recover_reactions(model, project, combination, actual, force, fixed_end, displacement,
+                                            forces=physical_forces)
                 if second_order:
-                    residual = np.asarray(basis.T @ (actual @ displacement+fixed_end-force)).ravel()
-                    bound = np.asarray(abs(basis).T @ (abs(actual) @ abs(displacement)+abs(fixed_end)+abs(force))).ravel()
-                    limit = np.array([1e-11 if translation else 1e-9 for translation in translations])+1e-10*bound
+                    # Same cancellation-free products as the reactions: a bound
+                    # of 1e-10|K||D| would admit free-joint imbalances that
+                    # reappear in the global force sum on fine meshes.
+                    internal, magnitude, rounding = physical_forces(displacement)
+                    residual = np.asarray(basis.T @ (internal+np.asarray(fixed_end-force).ravel())).ravel()
+                    bound = np.asarray(abs(basis).T @ (magnitude+np.asarray(abs(fixed_end)+abs(force)).ravel())).ravel()
+                    floor = np.asarray(abs(basis).T @ rounding).ravel()*16*np.finfo(float).eps
+                    limit = np.array([1e-11 if translation else 1e-9 for translation in translations])+1e-10*bound+floor
                     if np.any(abs(residual) > limit):
                         raise FreeEquilibriumError(f"P-Delta support-constraint equilibrium did not converge in {combination} after {step} updates.")
                     factor_stiffness(stiffness, basis, labels, translations, length, True)
@@ -190,14 +318,19 @@ class FreeEquilibriumError(ValueError):
     """The physical free equations have not converged."""
 
 
-def recover_reactions(model, project, combination, matrix, force, fixed_end, displacement):
+def recover_reactions(model, project, combination, matrix, force, fixed_end, displacement, forces=None):
     from .equilibrium import FORCE_TOLERANCE, MOMENT_TOLERANCE, RELATIVE_TOLERANCE
     from .support_axes import support_normal, translation_spaces
     spatial = getattr(project, "dimension", "2D") == "3D"
     offsets = np.arange(6) if spatial else np.array((0, 1, 5))
     count = 3 if spatial else 2
-    raw = np.asarray(matrix @ displacement+fixed_end-force).ravel()
-    magnitude = np.asarray(abs(matrix) @ abs(displacement)+abs(fixed_end)+abs(force)).ravel()
+    # Element-wise deformational products: same K @ D, without the eps|K||D|
+    # rigid-body cancellation, and with a per-element magnitude bound.
+    internal, bound, rounding = (forces or ElementForces(model, combination, matrix))(displacement)
+    raw = internal+np.asarray(fixed_end-force).ravel()
+    # Relative part: physical end-force magnitudes. Rounding part: 16 ulps of
+    # the stored motions times element stiffness, the float64 floor of K @ D.
+    magnitude = bound+np.asarray(abs(fixed_end)+abs(force)).ravel()+16*np.finfo(float).eps/RELATIVE_TOLERANCE*rounding
     if not np.isfinite(raw).all() or not np.isfinite(magnitude).all():
         raise ValueError(f"Nonfinite support-constraint reactions in {combination}.")
     inactive = project.inactive_rotations()

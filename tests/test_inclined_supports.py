@@ -190,13 +190,62 @@ class InclinedSupportTests(unittest.TestCase):
         p.nodes[names[0]].support = 'pin'
         p.nodes[names[-1]].support = 'roller'
         p.nodes[names[-1]].settlement_y = -.1
-        # Settlement-only combinations on fine meshes have a separate dense-path
-        # global-equilibrium tolerance limitation; this test targets the
-        # >600-coordinate spectral check.
-        p.combinations = {'Service': {'Case 1': 1.}}
+        p.combinations = {'Service': {'Case 1': 1.}, 'Zero': {'Case 1': 0.}}
         with patch('pynitegui.qt.inclined_supports.eigsh', wraps=eigsh) as spectral:
             result = solve(p)
         self.assertTrue(spectral.called)
         self.assertTrue(all(call.kwargs.get('which') == 'LM' for call in spectral.call_args_list))
         self.assertAlmostEqual(result.displacements[names[-1]][1], -.1, places=10)
-        self.assertTrue(check_equilibrium(p, result).passed)
+        for combo in p.combinations:
+            self.assertTrue(check_equilibrium(p, result.for_combination(combo)).passed)
+
+    def test_fine_mesh_settlement_only_combination_is_exact_and_fails_closed(self):
+        from dataclasses import replace
+        from pynitegui.qt.inclined_supports import refine_displacement
+        L, E, I = 120., 30000., 80.
+        for nodes in (150, 205):
+            for spatial in (False, True):
+                for left in ('pin', 'fixed'):
+                    p = beam(fractions=tuple(np.linspace(0., 1., nodes)), angle=37., nodal=(0., 0., 0.), distributed=(0., 0.))
+                    names = list(p.nodes)
+                    p.nodes[names[0]].support, p.nodes[names[-1]].support = left, 'roller'
+                    p.nodes[names[-1]].settlement_y = -.1
+                    p.combinations = {'Zero': {'Case 1': 0.}}
+                    if spatial:
+                        p = to_spatial(p)
+                    with self.subTest(nodes=nodes, spatial=spatial, left=left):
+                        r = solve(p)
+                        self.assertTrue(check_equilibrium(p, r).passed)
+                        # Rigid rotation about a pin: zero reactions. Propped
+                        # cantilever with a vertical roller: closed-form compliance.
+                        tip = np.array(r.reactions[names[-1]])[[0, 1]]
+                        c, s = np.cos(np.radians(37.)), np.sin(np.radians(37.))
+                        expected = 0. if left == 'pin' else .1/(c*c*L**3/(3*E*I)+s*s*L/(E*8.))
+                        self.assertAlmostEqual(abs(tip[0]), 0., delta=2e-9)
+                        self.assertAlmostEqual(abs(tip[1]), expected, delta=2e-9)
+                        # A tampered reaction still fails closed.
+                        reactions = dict(r.reactions)
+                        reactions[names[0]] = tuple(np.array(reactions[names[0]])+np.eye(len(reactions[names[0]]))[1]*1e-6)
+                        self.assertFalse(check_equilibrium(p, replace(r, reactions=reactions)).passed)
+        # The global gate was not relaxed: the unrefined one-shot solution of
+        # the condition-1e9 system (forward error 2e-9 in) is still rejected.
+        p = beam(fractions=tuple(np.linspace(0., 1., 205)), nodal=(0., 0., 0.), distributed=(0., 0.))
+        names = list(p.nodes)
+        p.nodes[names[0]].support, p.nodes[names[-1]].support = 'pin', 'roller'
+        p.nodes[names[-1]].settlement_y = -.1
+        p.combinations = {'Zero': {'Case 1': 0.}}
+        self.assertTrue(check_equilibrium(p, solve(p)).passed)
+        with patch('pynitegui.qt.inclined_supports.refine_displacement', side_effect=lambda *args, **kw: args[6]):
+            with self.assertRaisesRegex(ValueError, 'equilibrium'):
+                solve(p)
+        # P-Delta free-joint convergence uses the same cancellation-free
+        # products; its former 1e-10|K||D| bound admitted global imbalance.
+        p = beam(fractions=tuple(np.linspace(0., 1., 150)), angle=37., nodal=(0., -1., 0.), distributed=(0., 0.))
+        names = list(p.nodes)
+        p.nodes[names[0]].support, p.nodes[names[-1]].support = 'fixed', 'roller'
+        p.nodes[names[-1]].settlement_y = -.1
+        p.combinations = {'Service': {'Case 1': 1.}, 'Zero': {'Case 1': 0.}}
+        p.analysis_method = 'p_delta'
+        r = solve(p)
+        for combo in p.combinations:
+            self.assertTrue(check_equilibrium(p, r.for_combination(combo)).passed)
