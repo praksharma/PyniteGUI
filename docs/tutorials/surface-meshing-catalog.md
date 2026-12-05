@@ -3,7 +3,9 @@
 This tutorial walks through Brecon's seven concrete PyNite mesh generators in
 **Tools > Surface Meshing (Experimental)** (`MeshWorkspace`), covering recipe creation,
 quality checks, `.pynitemesh` recipe files, neutral JSON mesh export, and transferring
-rectangular recipes into the transverse plate workspace or main 3D model.
+rectangular recipes into the transverse plate workspace or main 3D model — plus transferring
+non-rectangular `Quad` recipes (annulus, cylinder, frustum, and rings) directly into the
+standalone curved-shell analysis workspace.
 
 ---
 
@@ -61,7 +63,7 @@ for gen_key, (label, default_params) in GENERATORS.items():
 
 ---
 
-## 3. Rectangle Control Lines, Openings & Plate Transfer
+## 3. Rectangle Options & Analysis Transfers (Plate & Curved Shell)
 
 When **Generator** is set to **Rectangle**:
 
@@ -76,6 +78,19 @@ When **Generator** is set to **Rectangle**:
    **Rectangular Plate** bending workspace.
    - If the transferred mesh violates plate-specific constraints, a warning dialog explains the needed
      adjustment without losing your mesh recipe.
+
+When **Generator** is set to any non-rectangular `Quad` shape (`annulus`, `annulus_ring`,
+`annulus_transition`, `cylinder`, `cylinder_ring`, or `frustum`):
+
+1. Configure radii, height, revolution axis (`X`, `Y`, `Z`), thickness, material, and mesh size or
+   circumferential count, then click **Apply** to preview the 3D mesh.
+2. Click **Analyze curved shell** to transfer the recipe directly into **Tools > Curved Shell Analysis
+   (Experimental)** (`ShellWorkspace`, powered by `transfer_curved_mesh`), where you can assign
+   geometry-owned ring supports (`Free`, `Pinned`, `Clamped`, `Radial roller`, `Axial roller`),
+   axisymmetric `uniform`, `hydrostatic`, or `linear_axial` pressures, and vertical self-weight.
+   - `Rect` meshes on cylinder generators must be switched to `Quad` before curved-shell transfer.
+   - See the [Curved Shells & Official Circular Bin tutorial](curved-shells-and-circular-bin.md) for
+     a complete walkthrough including the official Circular Bin with Conical Hopper (`#18/20`).
 
 ---
 
@@ -107,5 +122,7 @@ first_elem = next(iter(exported["elements"].items()))
 print("Sample element:", first_elem)
 ```
 
-See [Surface mesh generators](../surfaces/meshing.md) and
-[Slab placement and main-model surfaces](../surfaces/main-model.md).
+See [Surface mesh generators](../surfaces/meshing.md),
+[Slab placement and main-model surfaces](../surfaces/main-model.md),
+[Curved shell analysis](../surfaces/shells.md), and the
+[Curved Shells & Official Circular Bin tutorial](curved-shells-and-circular-bin.md).

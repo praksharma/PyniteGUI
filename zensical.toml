@@ -25,6 +25,7 @@ nav = [
     { "Iterative, Modal & Pushover" = "tutorials/nonlinear-and-modal.md" },
     { "Rectangular Plates & Recovered Shear" = "tutorials/rectangular-plates-and-shear.md" },
     { "Surface Mesh Generators Catalog" = "tutorials/surface-meshing-catalog.md" },
+    { "Curved Shells & Circular Bin" = "tutorials/curved-shells-and-circular-bin.md" },
     { "MCP & Python Cookbook" = "tutorials/mcp-recipes.md" }
   ] },
   { "Modeling" = [
@@ -49,7 +50,7 @@ nav = [
   ] },
   { "Surfaces" = [
     { "Mesh Generators" = "surfaces/meshing.md" }, { "Slab Placement and Main Model" = "surfaces/main-model.md" },
-    { "Rectangular Plate Analysis" = "surfaces/plates.md" }
+    { "Rectangular Plate Analysis" = "surfaces/plates.md" }, { "Curved Shell Analysis" = "surfaces/shells.md" }
   ] },
   { "Automation" = [{ "Optional MCP Server" = "automation/mcp.md" }] },
   { "Reference" = [

@@ -19,6 +19,7 @@ when comparing with the published RC4 wheel.
 | [Iterative Elastic, Vibration Modes & Steel Pushover](tutorials/nonlinear-and-modal.md) | Tension-only bracing, compression-only foundations, physical mass-source modal analysis and first-order steel plastic capacity histories |
 | [Rectangular Plates & Guarded Recovered Shear](tutorials/rectangular-plates-and-shear.md) | Standalone Quad/Rect plates, hydrostatic/linear pressure profiles, mat foundation Winkler soil springs, concentrated point loads/moments, in-plane shear walls (membrane stresses, story stiffness, piers & coupling beams), rectangular openings, natural-coordinate probes and masked recovered centre shear |
 | [Surface Mesh Generators Catalog](tutorials/surface-meshing-catalog.md) | All seven PyNite mesh generators (Rectangle, Annulus, Cylinder, Frustum, rings), quality checks, `.pynitemesh` recipes and neutral JSON connectivity exports |
+| [Curved Shells & Official Circular Bin](tutorials/curved-shells-and-circular-bin.md) | Axisymmetric curved-shell analysis (`bin_hopper`, cylinders, frustums, annuli), hydrostatic/linear-axial pressure, geometry-owned ring supports, 3D contours, 2D meridional profiles, Barlow/Roark benchmarks and Official Circular Bin (#18/20) |
 | [MCP Automation & Headless Scripting Cookbook](tutorials/mcp-recipes.md) | Copy-pasteable MCP `apply_batch` / solver JSON payloads and headless Python scripts |
 
 ## Modeling
@@ -122,20 +123,21 @@ RC/surface plasticity remain outside this workflow.
 | Separate-plate element picking, local bending/bearing-pressure/membrane-stress probes, linked marker, centre table, wall pier & coupling-beam table and unit/snapshot-labelled CSV; corrected Rect shear and guarded recovered Quad centre shear | [Local plate inspection](surfaces/plates.md) |
 | Independent centred-opening/Rect recovery benchmarks; corrected Rect resultants in post-RC4 development, with explicit limits | [Plate verification and RC4 limitation](surfaces/plates.md) |
 | Guarded standalone thin-Quad recovered centre shear, explicit corner/stencil masks, centre-only probes, provenance CSV and two custom examples; raw/coupled shear unavailable | [Quad shear feasibility](surfaces/plates.md) |
+| Separate curved-shell Quad analysis (`cylinder`, `cylinder_ring`, `frustum`, `annulus`, `annulus_ring`, `annulus_transition`, composite `bin_hopper` up to 6,000 elements): geometry-owned ring supports (`Free`/`Pinned`/`Clamped`/`Radial roller`/`Axial roller`), axisymmetric `uniform`/`hydrostatic`/`linear_axial` pressures, vertical `-Y` self-weight, strict 6-component equilibrium, 3D contours, 2D meridional profiles, natural-coordinate probes, provenance CSV and `.pyniteshell` v1; raw Quad shear withheld | [Experimental curved-shell analysis](surfaces/shells.md) |
 | Four display-unit presets and canonical inch/kip storage | [Units](reference/units.md) |
 | Versioned save/open, migrations, undo/redo, recent-file cleanup and autosave/recovery | [History](reference/saving.md), [formats](reference/formats.md), [recovery](reference/recovery.md) |
 | Native macOS/Windows/Linux development packages, locked wheel/source builds and relocated frozen checks; public installers/signing pending | [Installation/build workflow](start/install.md), [validation record](project/releases.md) |
 | Selection/finding-focused camera navigation in 2D/3D; Shift+F and full-model Fit | [Help and workspace](start/help.md), [model findings](modeling/topology.md) |
 | Optional Model/Results workspaces and collapsible command toolbars, preserving draft inputs and view framing | [Workspaces](start/help.md) |
 | Help menu, website/F1, searchable shortcuts, About/version details and default-layout recovery | [Help and workspace](start/help.md) |
-| Searchable native example browser with geometry/loading/check previews; categorized menus, Gerber/three-hinged arch, seventeen official examples, coupled slabs and P-Delta | [Examples and preferences](start/examples.md), [hinge walkthrough](start/first-model.md#try-an-internal-hinge-or-three-hinged-arch) |
-| Official clamped Quad plate, hydrostatic wall, mat foundation and basic/advanced shear walls in the separate workspace; seventeen of twenty upstream examples adapted | [Examples and limits](start/examples.md), [plate workspace](surfaces/plates.md) |
+| Searchable native example browser with geometry/loading/check previews; categorized menus, Gerber/three-hinged arch, eighteen official examples, coupled slabs, curved shells and P-Delta | [Examples and preferences](start/examples.md), [hinge walkthrough](start/first-model.md#try-an-internal-hinge-or-three-hinged-arch) |
+| Official clamped Quad plate, hydrostatic wall, mat foundation and basic/advanced shear walls in the separate plate workspace, plus official Circular Bin with Conical Hopper (#18/20) and Barlow/Roark benchmarks in the separate curved-shell workspace; eighteen of twenty upstream examples adapted | [Examples and limits](start/examples.md), [plate workspace](surfaces/plates.md), [curved-shell workspace](surfaces/shells.md) |
 | Light/dark themes and scrollable properties | [Examples and preferences](start/examples.md) |
 | Software-rendering recovery, observed renderer diagnostics, NVIDIA/Wayland profiles | [Graphics](start/graphics.md), [Linux NVIDIA](start/nvidia.md) |
 | Optional localhost MCP server, frame/surface/pressure batch edits, coupling opt-in, permission groups and background solve lifecycle | [MCP server](automation/mcp.md) |
 
-General curved-shell analysis, combined shell face stresses and arbitrary CAD meshing
-remain pending. A touching
+Asymmetric curved-shell / general drilling analysis, combined shell face stresses,
+main-model curved-shell coupling and arbitrary CAD meshing remain pending. A touching
 surface is not connected unless coupled analysis is enabled and the mesh passes
 the shared-node/interface checks.
 

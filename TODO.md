@@ -53,9 +53,9 @@ spatial translational/rotational-release scope rechecked 2026-10-29; unilateral 
 | Unilateral member behaviour | Done | Iterative elastic tension/compression-only axial trusses in 2D/3D, activation/reactivation, independent combinations/load steps, neutral-contact stability and active-state/iteration results. Frame members remain bilateral; surfaces and spatial frame releases are excluded. |
 | Node-to-node spring elements | Done | Explicit massless axial links between existing joints in 2D/3D, entered force/length stiffness and bilateral/tension-only/compression-only action. Native staged editing, ownership/copy/undo, spring-only networks, results/CSV/reports/MCP and independent mechanics. Linear/iterative only; no modal/plastic/P-Delta/surface or spatial frame-release coupling. |
 | Bilateral/unilateral support springs | Done | Bilateral global springs plus positive/negative-displacement-only action with Iterative elastic, per-combination activation and physical reaction recovery. Ground support laws remain distinct from joint-to-joint axial links. |
-| DKMQ quadrilaterals | Partial | Plate-only bending tool plus opt-in rectangular Quad/frame coupling with pressure cases, self-weight, shared joints, conformity checks, nodal results/deformation and equilibrium. Local moment/membrane-stress contours, probes and edge supports are implemented. Guarded standalone recovered centre shear is implemented; coupled shear and general membrane/drilling/curved-shell benchmarks remain pending. |
+| DKMQ quadrilaterals | Partial | Plate-only bending, mat foundation and in-plane shear-wall tool, standalone axisymmetric curved-shell workspace (`cylinder`, `cylinder_ring`, `frustum`, `annulus`, `annulus_ring`, `annulus_transition`, composite `bin_hopper`, hydrostatic/linear-axial pressures, vertical self-weight, ring supports, 3D/meridional plots, probes, strict 6-component equilibrium and Circular Bin/Barlow/Roark/frustum benchmarks), plus opt-in rectangular Quad/frame coupling with pressure cases, self-weight, shared joints, conformity checks, nodal results/deformation and equilibrium. Local moment/membrane-stress contours, probes and edge supports are implemented. Guarded standalone recovered centre shear is implemented; coupled transverse shear, asymmetric curved-shell drilling, combined shell face stresses and general frame–shell interfaces remain pending. |
 | Polynomial rectangles | Partial | Quad/Rect choice for rectangular plate bending (including openings) with centre-coordinate recovery, deflection comparison and equilibrium regressions. General membrane/shell workflows and additional formulation-specific benchmarks remain pending. |
-| Shape/opening meshing | Done | All seven concrete PyNite generators with shape-specific/common options, bounded checks, control lines/openings, offline 3D geometry preview, recipes/undo and connectivity export. Curved-shell analysis and frame assembly remain distinct pending capabilities. |
+| Shape/opening meshing | Done | All seven concrete PyNite generators with shape-specific/common options, bounded checks, control lines/openings, offline 3D geometry preview, recipes/undo and connectivity export. Non-rectangular Quad meshes transfer directly into the standalone axisymmetric curved-shell workspace; main-model curved-shell coupling and asymmetric curved-shell drilling remain pending. |
 | Support reactions | Done | Unit-aware reactions, exports and six spatial components, including bilateral springs and model-level imposed support motions in linear analysis and supported frame-only P-Delta. |
 | Geometry/load/deformation rendering | Done | Frame/truss loads, supports and deformed shapes; plate-only contours, seven mesh previews, plus experimental coupled rectangular slab pressures and deformed meshes. |
 | Shear walls and mats | Done | Mat foundations on compression-only/bilateral Winkler soil springs with openings, concentrated point forces/moments, bearing-pressure contours/probes/CSV and the official Mat Foundation example, plus in-plane shear wall analysis mode (`Quad` membrane elements), wall supports, story diaphragms, shear/axial story loads, membrane stress contours/probes (`Sx/Sy/Txy`), story lateral stiffness, wall rigidity, automatic pier & coupling-beam force summation (`P, V, M, M/(VL), M/(VH)`) + CSV export and both official Shear Wall examples (`Basic` and `Advanced`). |
@@ -334,11 +334,11 @@ differences from upstream. New solver work is authorized; apply the analysis-met
 - [x] [Shear Wall - Basic.py](https://github.com/JWock82/Pynite/blob/main/Examples/Shear%20Wall%20-%20Basic.py)
 - [x] [Shear Wall - Advanced.py](https://github.com/JWock82/Pynite/blob/main/Examples/Shear%20Wall%20-%20Advanced.py)
 - [x] [Mat Foundation.py](https://github.com/JWock82/Pynite/blob/main/Examples/Mat%20Foundation.py)
-- [ ] [Circular Bin with Conical Hopper.py](https://github.com/JWock82/Pynite/blob/main/Examples/Circular%20Bin%20with%20Conical%20Hopper.py)
+- [x] [Circular Bin with Conical Hopper.py](https://github.com/JWock82/Pynite/blob/main/Examples/Circular%20Bin%20with%20Conical%20Hopper.py)
 
 **Current-capability audit (2026-10-27, all 20 pinned scripts reviewed):**
 
-Seventeen official adaptations are now available. Both official shear wall scripts (`Examples/Shear Wall - Basic.py` as `official_shear_wall_basic` — 26 × 16 ft masonry wall, 8 in thick, 6 in Quad mesh, 1,152 Quads / 1,315 nodes, two doors and two windows, 100 kip top lateral shear, drift 0.0860604 in and rigidity 1,161.97 kip/in — and `Examples/Shear Wall - Advanced.py` as `official_shear_wall_advanced` — 50 × 25 ft cracked concrete coupled shear wall, 1 ft thick, `ky_mod = 0.35`, 450 Quads / 546 nodes, 40 × 20 ft opening, 150 kip roof shear under `1.2D+1.0E`, roof stiffness 291.171 kip/in, piers `P1/P2/P3` and coupling beam `B1`) are adapted in the separate plate workspace's in-plane shear wall mode with pinned upstream nodal displacement, reaction, membrane stress, story stiffness, pier/coupling-beam force parity and independent six-component equilibrium checks. The official mat foundation adapts `Examples/Mat Foundation.py` in the transverse plate workspace (50 × 25 ft concrete mat, 1 ft thick, 1,200 Quads and 1,290 nodes on compression-only Winkler soil springs with ks = 100 pci = 172.8 kcf, a 5 × 10 ft opening and concentrated column force/moment at (10, 10) ft), with pinned upstream nodal displacement, soil reaction, element centre moment and bilinear soil-pressure parity, independent uplift and six-component global equilibrium checks. The hydrostatic tank wall uses geometry-owned linear pressure in the transverse plate workspace, with all source nodal/moment parity, independent triangular-load continuum/refinement checks and explicit centroid-load first moments. Raw Quad shear remains disabled; the separate bounded thin-plate recovery is described below. The official modal column preserves the source inputs/gravity and opens the separate mode workspace, with pinned frequency/normalized-shape parity and independent dynamics checks. Three Iterative elastic examples preserve the pinned source inputs: compression-only foundation, tension-only braced frame, and fixed-anchor spring-supported frame. The last condenses its fixed vertical spring anchors exactly into one-way ground springs; general node-to-node spring entities are now a separate implemented workflow. Pinned upstream result parity, independent uplift mechanics, persistence and worker/MCP checks cover this scope.
+Eighteen official adaptations are now available. `Examples/Circular Bin with Conical Hopper.py` is adapted as `official_circular_bin` in the separate curved-shell workspace (`Tools > Curved Shell Analysis (Experimental)…` and `File > Examples > Curved Shells (Experimental)`): 15 ft diameter steel bin (20 ft cylindrical shell + 10 ft conical hopper to 3 ft outlet, `t = 0.25 in`, `E = 29,000 ksi`, `nu = 0.3`, `6 in` Quad mesh -> `2,610` Quads = `450` Frustum + `2,160` Cylinder, `2,646` merged nodes, `54` pinned springline supports at `Y = 0`) under `1.4F` hydrostatic water pressure (`62.4 pcf × (20 - Y)`), with pinned upstream nodal displacement (`|u|max = 0.0160382 in`, outward `u_r max = 0.0137117 in`), vertical reaction (`Sum RxnFY = +353.398 kip` vs continuous open-bottom fluid resultant `+354.040 kip`, `-0.181%` chord discretization), outward springline radial reaction (`+157.414 kip`), element moment/membrane parity, and strict unrelaxed six-component global equilibrium. Both official shear wall scripts (`Examples/Shear Wall - Basic.py` as `official_shear_wall_basic` — 26 × 16 ft masonry wall, 8 in thick, 6 in Quad mesh, 1,152 Quads / 1,315 nodes, two doors and two windows, 100 kip top lateral shear, drift 0.0860604 in and rigidity 1,161.97 kip/in — and `Examples/Shear Wall - Advanced.py` as `official_shear_wall_advanced` — 50 × 25 ft cracked concrete coupled shear wall, 1 ft thick, `ky_mod = 0.35`, 450 Quads / 546 nodes, 40 × 20 ft opening, 150 kip roof shear under `1.2D+1.0E`, roof stiffness 291.171 kip/in, piers `P1/P2/P3` and coupling beam `B1`) are adapted in the separate plate workspace's in-plane shear wall mode with pinned upstream nodal displacement, reaction, membrane stress, story stiffness, pier/coupling-beam force parity and independent six-component equilibrium checks. The official mat foundation adapts `Examples/Mat Foundation.py` in the transverse plate workspace (50 × 25 ft concrete mat, 1 ft thick, 1,200 Quads and 1,290 nodes on compression-only Winkler soil springs with ks = 100 pci = 172.8 kcf, a 5 × 10 ft opening and concentrated column force/moment at (10, 10) ft), with pinned upstream nodal displacement, soil reaction, element centre moment and bilinear soil-pressure parity, independent uplift and six-component global equilibrium checks. The hydrostatic tank wall uses geometry-owned linear pressure in the transverse plate workspace, with all source nodal/moment parity, independent triangular-load continuum/refinement checks and explicit centroid-load first moments. Raw Quad shear remains disabled; the separate bounded thin-plate recovery is described below. The official modal column preserves the source inputs/gravity and opens the separate mode workspace, with pinned frequency/normalized-shape parity and independent dynamics checks. Three Iterative elastic examples preserve the pinned source inputs: compression-only foundation, tension-only braced frame, and fixed-anchor spring-supported frame. The last condenses its fixed vertical spring anchors exactly into one-way ground springs; general node-to-node spring entities are now a separate implemented workflow. Pinned upstream result parity, independent uplift mechanics, persistence and worker/MCP checks cover this scope.
 
 The rectangular Quad plate opens
 through **File > Examples > Plates (Experimental)** or Browse Examples in the
@@ -350,11 +350,8 @@ are covered. Existing MIT notice and pinned source revision apply. No solver
 features were added. See GUIDE for the plate-only constraint/combination-name
 adaptation and the complete dependency table.
 
-Remaining three scripts are unchecked:
+Remaining two scripts are unchecked:
 
-- Circular Bin with Conical Hopper: curved shell assembly/merged interfaces,
-  spatially varying pressure and shell supports/results. Its geometry generators
-  being available does not establish analysis support.
 - Moment Frame - Pushover / Pushover Analysis: plastic section definitions,
   combined P-Delta/plastic formulation and source-result parity; first-order
   controls/profiles/history now exist separately.
@@ -519,12 +516,26 @@ Remaining three scripts are unchecked:
   equilibrium checks, strict plate v6 schema migration (preserving v5
   mat-foundation compatibility), and both official PyNite shear wall adaptations
   (`Shear Wall - Basic.py` and `Shear Wall - Advanced.py`).
-- [ ] Extend the plate pilot to general membrane behaviour; validate new
-  formulations before engineering claims. Combined face stresses remain deferred.
-  Quad transverse shear recovery remains a separate open validation task above.
-- [ ] Add annular/curved-shell boundary/load definitions, membrane behaviour,
+- [ ] Extend the plate/shell pilots to asymmetric curved-shell drilling and general
+  membrane behaviour; validate new formulations before engineering claims.
+  Combined shell face stresses remain deferred. Quad transverse shear recovery
+  remains a separate open validation task above.
+- [x] Add annular/curved-shell boundary/load definitions, membrane behaviour,
   normal-pressure orientation, reaction/result inspection and independent shell
   benchmarks before enabling analysis for nonrectangular catalog meshes.
+  Implemented in the separate `Curved Shell Analysis (Experimental)` workspace
+  (`shell_model.py`, `shell_inspection.py`, `official_shell.py`, `shell_workspace.py`,
+  `shell_inspection_dialog.py`) for all six non-rectangular Quad generators plus
+  composite `bin_hopper` (`MAX_SHELL_ELEMENTS = 6,000`, `O(N)` bucket node merge),
+  geometry-owned ring supports (`Free`, `Pinned`, `Clamped`, `Radial roller`,
+  `Axial roller`), axisymmetric `uniform`/`hydrostatic`/`linear_axial` pressures,
+  vertical-only (`axis == 'Y'`) self-weight, signed/zero combinations, strict
+  unrelaxed six-component equilibrium (regression-tested to reject asymmetric
+  lateral wind and non-vertical gravity weak-drilling imbalance), snapshot-only
+  `(xi, eta)` probes, 3D contour & 2D meridional elevation plots, provenance CSV,
+  strict `.pyniteshell` v1 persistence, Barlow cylinder, Roark clamped annulus,
+  conical frustum benchmarks and Official Circular Bin (`#18/20`); raw `Quad3D`
+  transverse shear remains withheld (`QUAD_SHEAR_LIMITATION`).
 
 ## Modelling and Editing
 
