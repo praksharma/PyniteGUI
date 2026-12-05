@@ -9,10 +9,12 @@ from .analysis_method import METHODS
 from .examples import EXAMPLES as FRAME_EXAMPLES, EXAMPLE_GROUPS as FRAME_GROUPS, example_project
 from .official_plate import (PLATE_EXAMPLES, PLATE_CATEGORY, PLATE_NOTES,
                              example_definition, preview_project, loading_summary as plate_loading_summary)
+from .official_shell import (SHELL_EXAMPLES, SHELL_CATEGORY, SHELL_NOTES,
+                             shell_example_definition, shell_preview_project, shell_loading_summary)
 from .theme import colors
 
-EXAMPLES = {**FRAME_EXAMPLES, **PLATE_EXAMPLES}
-EXAMPLE_GROUPS = {**FRAME_GROUPS, PLATE_CATEGORY: tuple(PLATE_EXAMPLES)}
+EXAMPLES = {**FRAME_EXAMPLES, **PLATE_EXAMPLES, **SHELL_EXAMPLES}
+EXAMPLE_GROUPS = {**FRAME_GROUPS, PLATE_CATEGORY: tuple(PLATE_EXAMPLES), SHELL_CATEGORY: tuple(SHELL_EXAMPLES)}
 
 
 # Reference values carry explicit units, independent of the editor's display
@@ -52,6 +54,7 @@ NOTES["p_delta_support_motion"] = (
     "Elastic second-order column with base DX +0.03 in and RZ +0.0007 rad unchanged in every combination.",
     "Combined: tip DX about 3.51866 in. Base motion only: DX -0.306 in and zero member forces. Gravity amplifies the base-rotation response; refine the explicit segments.")
 NOTES.update(PLATE_NOTES)
+NOTES.update(SHELL_NOTES)
 from .official_unilateral import NOTES as UNILATERAL_NOTES
 NOTES.update(UNILATERAL_NOTES)
 from .steel_examples import NOTES as STEEL_NOTES
@@ -219,7 +222,7 @@ class ExampleBrowser(QDialog):
         splitter.setSizes([290, 620])
         layout.addWidget(splitter, 1)
         note = QLabel("Geometry preview only; browsing does not analyze or change your model. "
-                      "Frame examples ask before discarding unsaved work; plate examples open a separate workspace. Both use your current units.")
+                      "Frame examples ask before discarding unsaved work; plate and curved shell examples open a separate workspace. Both use your current units.")
         note.setWordWrap(True)
         layout.addWidget(note)
         self.buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Open | QDialogButtonBox.StandardButton.Cancel)
@@ -268,6 +271,10 @@ class ExampleBrowser(QDialog):
                 definition = example_definition(key, self.unit_system)
                 project = preview_project(definition)
                 summary = plate_loading_summary(definition)
+            elif key in SHELL_EXAMPLES:
+                definition = shell_example_definition(key, self.unit_system)
+                project = shell_preview_project(definition)
+                summary = shell_loading_summary(definition)
             else:
                 project = example_project(key, self.unit_system)
                 summary = loading_summary(project)

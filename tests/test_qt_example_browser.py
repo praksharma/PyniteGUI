@@ -11,6 +11,7 @@ from PySide6.QtWidgets import QApplication, QDialog, QDoubleSpinBox
 from pynitegui.qt.app import MainWindow
 from pynitegui.qt.example_browser import ExampleBrowser, NOTES, EXAMPLES
 from pynitegui.qt.official_plate import PLATE_EXAMPLES, example_definition, preview_project
+from pynitegui.qt.official_shell import SHELL_EXAMPLES, shell_example_definition, shell_preview_project
 from pynitegui.qt.examples import EXAMPLE_GROUPS, example_project
 from pynitegui.qt.theme import configure_theme
 
@@ -46,7 +47,12 @@ class ExampleBrowserTests(unittest.TestCase):
             for row in range(self.browser.list.count()):
                 self.browser.list.setCurrentRow(row)
                 key = self.browser.selected_key
-                expected = preview_project(example_definition(key, "si")) if key in PLATE_EXAMPLES else example_project(key, "si")
+                if key in PLATE_EXAMPLES:
+                    expected = preview_project(example_definition(key, "si"))
+                elif key in SHELL_EXAMPLES:
+                    expected = shell_preview_project(shell_example_definition(key, "si"))
+                else:
+                    expected = example_project(key, "si")
                 self.assertEqual(self.browser.preview.project.to_dict(), expected.to_dict())
                 text = self.browser.details.toPlainText()
                 self.assertIn(NOTES[key][0], text)
@@ -124,7 +130,7 @@ class ExampleBrowserTests(unittest.TestCase):
         self.browser.show()
         for theme in ("light", "dark"):
             configure_theme(self.app, theme)
-            for query in ("Gerber", "three-storey", "space truss"):
+            for query in ("Gerber", "three-storey", "space truss", "circular bin"):
                 self.browser.search.setText(query)
                 self.app.processEvents()
                 self.assertIsNotNone(self.browser.preview.project)

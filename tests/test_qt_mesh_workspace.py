@@ -37,6 +37,8 @@ class MeshWorkspaceTests(unittest.TestCase):
             self.assertEqual(set(self.window.parameter_fields), set(GENERATORS[generator][1]))
             self.assertTrue(self.window.apply())
             self.assertEqual(self.window.tabs.isTabEnabled(3), generator == "rectangle")
+            self.assertEqual(self.window.analyze_action.isEnabled(), generator == "rectangle")
+            self.assertEqual(self.window.analyze_shell_action.isEnabled(), generator != "rectangle")
             self.assertEqual(len(self.window.preview.payload["surfaces"]), len(self.window.model.meshes["Surface"].elements))
         while self.window.undo.canUndo():
             self.window.undo.undo()
@@ -135,6 +137,32 @@ class MeshWorkspaceTests(unittest.TestCase):
             dialog.saved = dialog.definition.to_dict()
             dialog.reject()
             dialog.deleteLater()
+
+    def test_analyze_curved_shell_transfers_cylinder_frustum_and_annulus(self):
+        from PySide6.QtWidgets import QDialog
+        from pynitegui.qt.shell_workspace import ShellWorkspace
+
+        self.assertFalse(self.window.analyze_shell_action.isEnabled())
+        for generator in ("cylinder", "frustum", "annulus"):
+            with self.subTest(generator=generator):
+                self.window.generator.setCurrentIndex(self.window.generator.findData(generator))
+                self.assertTrue(self.window.analyze_shell_action.isEnabled())
+                self.assertFalse(self.window.analyze_action.isEnabled())
+                captured = []
+
+                def capture_exec(dialog):
+                    captured.append(dialog.definition.to_dict())
+                    return QDialog.DialogCode.Rejected
+
+                with patch.object(ShellWorkspace, "exec", capture_exec):
+                    self.window.analyze_shell_action.trigger()
+                self.assertEqual(len(captured), 1)
+                self.assertEqual(captured[0]["shape"], generator)
+                self.assertEqual(captured[0]["parameters"], self.window.definition.parameters)
+                self.assertEqual(captured[0]["mesh_size"], self.window.definition.mesh_size)
+                self.assertEqual(captured[0]["thickness"], self.window.definition.thickness)
+                self.assertEqual(captured[0]["axis"], self.window.definition.axis)
+                self.assertEqual(captured[0]["unit_system"], self.window.definition.unit_system)
 
 
 if __name__ == "__main__":

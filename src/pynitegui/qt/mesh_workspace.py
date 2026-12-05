@@ -54,6 +54,9 @@ class MeshWorkspace(QDialog):
         self.analyze_action = toolbar.addAction(self.style().standardIcon(QStyle.StandardPixmap.SP_MediaPlay),
                                                "Analyze rectangular plate", self.analyze_rectangle)
         self.analyze_action.setVisible(not selection_only)
+        self.analyze_shell_action = toolbar.addAction(self.style().standardIcon(QStyle.StandardPixmap.SP_MediaPlay),
+                                                      "Analyze curved shell", self.analyze_curved_shell)
+        self.analyze_shell_action.setVisible(not selection_only)
         splitter = QSplitter()
         root.addWidget(splitter, 1)
         controls = QWidget()
@@ -329,6 +332,7 @@ class MeshWorkspace(QDialog):
         self.loading, self.pending = False, False
         self.update_placement_controls()
         self.analyze_action.setEnabled(rectangle)
+        self.analyze_shell_action.setEnabled(not rectangle)
         self.preview.set_mesh(definition, model)
         quality = mesh_quality(model)
         self.status.setText(f"Geometry only | {quality['nodes']} nodes | {quality['elements']} {definition.element_type} elements | "
@@ -506,6 +510,20 @@ class MeshWorkspace(QDialog):
             QMessageBox.warning(self, "Transverse Plate Pilot", str(error))
             return
         PlateWorkspace(self, definition=definition).exec()
+
+    def analyze_curved_shell(self):
+        if not self.apply() or self.definition.generator == "rectangle":
+            return
+        from .shell_model import transfer_curved_mesh
+        from .shell_workspace import ShellWorkspace
+        try:
+            definition = transfer_curved_mesh(self.definition)
+        except ValueError as error:
+            QMessageBox.warning(self, "Curved Shell Analysis", str(error))
+            return
+        dialog = ShellWorkspace(self, definition=definition)
+        dialog.exec()
+        dialog.deleteLater()
 
     def reject(self):
         if self.confirm_discard():
